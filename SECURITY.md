@@ -19,6 +19,11 @@ steps to reproduce. You should get a reply within 72 hours.
   skipped during the scan.
 - Ignored paths from `.gitignore` and large binaries are left out of the summary sent to the
   model.
+- Manifest values that look like credentials (inline tokens in scripts, passwords in URLs,
+  `Authorization` headers, and vendor-prefixed keys such as `ghp_`, `sk-ant-`, `AKIA`, `npm_`)
+  are replaced with `REDACTED` before the summary is built. This is pattern matching, not a
+  guarantee: a secret with no recognizable shape can still get through, so keep credentials out
+  of committed manifests.
 - A structured summary of the repository is sent to the Claude API to draft the README, so do
   not run it on private code you are not allowed to share with that service.
 - The draft is shown as a preview. Nothing is written to disk without confirmation, and an
