@@ -10,6 +10,8 @@ readme-forge is a command-line tool that scans a code repository, infers what it
 - Drafts a `README.md` with standard sections via the Anthropic Claude API.
 - Colored terminal output with progress while scanning and while calling the API.
 - Preview of the generated README with a confirm-before-write step.
+- Warns about drafted commands, links, and badges the repository does not back up (an
+  undeclared `npm run` script or `make` target, a link to a missing file, a guessed GitHub owner).
 - Flags: `--output`, `--overwrite`, `--dry-run`, `--model`, `--sections`, `--quiet`, `--verbose`.
 - Respects `NO_COLOR`; no meaning is conveyed by color alone.
 - Never overwrites an existing README without `--overwrite` or an explicit confirmation.
