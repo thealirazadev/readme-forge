@@ -7,6 +7,7 @@ from dataclasses import asdict, dataclass, field
 from pathlib import Path
 
 from readme_forge.detect import LanguageStat, Manifest
+from readme_forge.redact import redact
 from readme_forge.scanner import ScannedFile
 
 MAX_TOP_LEVEL = 40
@@ -102,25 +103,34 @@ def _detect_license_hint(root: Path) -> str | None:
     return None
 
 
-def _truncate_optional(value: str | None) -> str | None:
-    return None if value is None else _truncate(value)
+def _bound_manifest(manifest: Manifest) -> bool:
+    """Redact and truncate every string a manifest carries and cap its script count.
 
-
-def _bound_manifest(manifest: Manifest) -> None:
-    """Truncate every string a manifest carries and cap its script count.
-
-    The merged ``scripts`` map was capped, but each manifest's own copy was not, so a
-    package.json with a thousand scripts produced a summary of several hundred kilobytes
-    that the size cap could not trim once only that manifest was left.
+    Returns True if a credential-like value was masked. The merged ``scripts`` map was capped,
+    but each manifest's own copy was not, so a package.json with a thousand scripts produced a
+    summary of several hundred kilobytes that the size cap could not trim once only that
+    manifest was left.
     """
-    manifest.name = _truncate_optional(manifest.name)
-    manifest.description = _truncate_optional(manifest.description)
-    manifest.version = _truncate_optional(manifest.version)
+    redacted = False
+
+    def clean(value: str) -> str:
+        nonlocal redacted
+        masked = redact(value)
+        redacted = redacted or masked != value
+        # Redact before truncating so a token cut at the length limit is still recognized.
+        return _truncate(masked)
+
+    def clean_optional(value: str | None) -> str | None:
+        return None if value is None else clean(value)
+
+    manifest.name = clean_optional(manifest.name)
+    manifest.description = clean_optional(manifest.description)
+    manifest.version = clean_optional(manifest.version)
     manifest.scripts = {
-        _truncate(key): _truncate(value)
-        for key, value in list(manifest.scripts.items())[:MAX_SCRIPTS]
+        _truncate(key): clean(value) for key, value in list(manifest.scripts.items())[:MAX_SCRIPTS]
     }
-    manifest.dependencies = [_truncate(dep) for dep in manifest.dependencies]
+    manifest.dependencies = [clean(dep) for dep in manifest.dependencies]
+    return redacted
 
 
 def _merge_scripts(manifests: list[Manifest]) -> dict[str, str]:
@@ -140,8 +150,10 @@ def build_summary(
     notes: list[str],
 ) -> RepoSummary:
     """Assemble a deterministic, size-bounded RepoSummary from scan results."""
+    notes = list(notes)
     for manifest in manifests:
-        _bound_manifest(manifest)
+        if _bound_manifest(manifest):
+            notes.append(f"redacted credential-like values in {manifest.path}")
     summary = RepoSummary(
         root_name=root.resolve().name or str(root),
         file_count=len(files),
