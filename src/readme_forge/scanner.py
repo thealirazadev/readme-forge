@@ -100,12 +100,44 @@ def read_text_bounded(path: Path, limit: int = MAX_FILE_SIZE) -> str:
     return data.decode("utf-8", errors="replace")
 
 
-def _load_gitignore_spec(root: Path) -> pathspec.PathSpec | None:
+def _load_gitignore_spec(directory: Path) -> pathspec.PathSpec | None:
     try:
-        lines = read_text_bounded(root / ".gitignore").splitlines()
+        lines = read_text_bounded(directory / ".gitignore").splitlines()
     except OSError:  # missing, unreadable, oversized, or not a regular file
         return None
     return pathspec.PathSpec.from_lines("gitignore", lines)
+
+
+class GitignoreRules:
+    """Patterns from every ``.gitignore`` in the tree, applied the way git applies them.
+
+    Each file's patterns are relative to the directory that holds it, and a deeper file
+    overrides a shallower one, so ``!keep.log`` in a subdirectory re-includes a path that the
+    root ignored, and ``dist/`` in ``web/.gitignore`` ignores ``web/dist`` but not ``dist``.
+    """
+
+    def __init__(self) -> None:
+        self._specs: dict[str, pathspec.PathSpec] = {}
+
+    def load(self, directory: Path, rel_dir: str) -> None:
+        """Load ``directory/.gitignore`` (if any) as the rules for repo-relative rel_dir."""
+        spec = _load_gitignore_spec(directory)
+        if spec is not None:
+            self._specs[rel_dir] = spec
+
+    def is_ignored(self, rel_path: str, is_dir: bool = False) -> bool:
+        """Return True if repo-relative rel_path (POSIX separators) is ignored."""
+        parts = rel_path.split("/")
+        decision: bool | None = None
+        for depth in range(len(parts)):
+            spec = self._specs.get("/".join(parts[:depth]))
+            if spec is None:
+                continue
+            sub_path = "/".join(parts[depth:]) + ("/" if is_dir else "")
+            include = spec.check_file(sub_path).include
+            if include is not None:
+                decision = include
+        return bool(decision)
 
 
 def _resolve_regular_file(
@@ -152,22 +184,25 @@ def scan_repo(root: Path) -> ScanResult:
     """
     result = ScanResult(root=root)
     root_resolved = root.resolve()
-    spec = _load_gitignore_spec(root)
+    rules = GitignoreRules()
 
     for dirpath, dirnames, filenames in os.walk(root):
-        dirnames[:] = sorted(d for d in dirnames if d not in BUILTIN_IGNORE_DIRS)
         rel_dir = Path(dirpath).relative_to(root)
+        rel_dir_str = "" if str(rel_dir) == "." else rel_dir.as_posix()
+        rules.load(Path(dirpath), rel_dir_str)
 
-        if spec is not None:
-            dirnames[:] = [
-                d for d in dirnames if not spec.match_file(f"{(rel_dir / d).as_posix()}/")
-            ]
+        dirnames[:] = sorted(
+            d
+            for d in dirnames
+            if d not in BUILTIN_IGNORE_DIRS
+            and not rules.is_ignored((rel_dir / d).as_posix(), is_dir=True)
+        )
 
         for filename in sorted(filenames):
-            rel_path = rel_dir / filename if str(rel_dir) != "." else Path(filename)
+            rel_path = rel_dir / filename if rel_dir_str else Path(filename)
             rel_str = rel_path.as_posix()
 
-            if spec is not None and spec.match_file(rel_str):
+            if rules.is_ignored(rel_str):
                 continue
 
             if _is_secret(filename):

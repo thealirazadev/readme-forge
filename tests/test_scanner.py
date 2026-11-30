@@ -10,6 +10,7 @@ import pytest
 from readme_forge.scanner import (
     MAX_FILE_SIZE,
     FileTooLargeError,
+    GitignoreRules,
     read_text_bounded,
     scan_repo,
 )
@@ -166,3 +167,52 @@ def test_manifest_that_grows_past_cap_is_noted(tmp_path: Path) -> None:
         result = scan_repo(tmp_path)
     assert "package.json" not in result.manifest_contents
     assert any("grew past the size cap" in note for note in result.notes)
+
+
+def _write(path: Path, text: str = "") -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(text)
+
+
+def test_nested_gitignore_applies_relative_to_its_directory(tmp_path: Path) -> None:
+    _write(tmp_path / "web" / ".gitignore", "out/\n*.gen.js\n")
+    _write(tmp_path / "web" / "out" / "bundle.js")
+    _write(tmp_path / "web" / "src" / "api.gen.js")
+    _write(tmp_path / "web" / "src" / "app.js")
+    _write(tmp_path / "out" / "keep.js")  # sibling of web/, not covered by web/.gitignore
+    _write(tmp_path / "api.gen.js")
+
+    paths = {f.relative_path for f in scan_repo(tmp_path).files}
+
+    assert "web/out/bundle.js" not in paths
+    assert "web/src/api.gen.js" not in paths
+    assert {"web/src/app.js", "out/keep.js", "api.gen.js"} <= paths
+
+
+def test_nested_gitignore_negation_overrides_root(tmp_path: Path) -> None:
+    _write(tmp_path / ".gitignore", "*.log\n")
+    _write(tmp_path / "logs" / ".gitignore", "!keep.log\n")
+    _write(tmp_path / "logs" / "keep.log")
+    _write(tmp_path / "logs" / "drop.log")
+    _write(tmp_path / "root.log")
+
+    paths = {f.relative_path for f in scan_repo(tmp_path).files}
+
+    assert "logs/keep.log" in paths
+    assert "logs/drop.log" not in paths
+    assert "root.log" not in paths
+
+
+def test_anchored_pattern_in_nested_gitignore(tmp_path: Path) -> None:
+    _write(tmp_path / "pkg" / ".gitignore", "/generated.py\n")
+    _write(tmp_path / "pkg" / "generated.py")
+    _write(tmp_path / "pkg" / "sub" / "generated.py")
+
+    paths = {f.relative_path for f in scan_repo(tmp_path).files}
+
+    assert "pkg/generated.py" not in paths
+    assert "pkg/sub/generated.py" in paths
+
+
+def test_gitignore_rules_ignore_nothing_without_files() -> None:
+    assert GitignoreRules().is_ignored("anything/at/all.py") is False

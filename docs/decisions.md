@@ -15,9 +15,11 @@ leaves the machine to structure and manifest fields.
 
 Ignore rules are applied during the walk. Built-in directories (`.git`, `node_modules`,
 virtualenvs, `dist`, `build`, caches) are pruned from `os.walk` so they are never descended into,
-and `.gitignore` is parsed with `pathspec` using gitwildmatch semantics instead of hand-rolled
-globbing. Directories are matched with a trailing slash so patterns like `build/` prune whole
-subtrees. Secret names (`.env`, `.env.*`, `*.pem`, `*.key`, `id_rsa`, `*.p12`, `credentials`,
+and every `.gitignore` in the tree is parsed with `pathspec` using gitwildmatch semantics
+instead of hand-rolled globbing. As in git, each file's patterns are relative to its own
+directory and a deeper file overrides a shallower one, so `web/.gitignore` can ignore `web/out/`
+and a nested `!keep.log` can re-include what the root ignored. Directories are matched with a
+trailing slash so patterns like `build/` prune whole subtrees. Secret names (`.env`, `.env.*`, `*.pem`, `*.key`, `id_rsa`, `*.p12`, `credentials`,
 `secrets.*`) and anything over 500 KB are rejected on their name and `stat` size alone, so their
 contents are never opened. A file that cannot be stat'ed or read is recorded as a note and
 skipped; one bad file never aborts the scan.
