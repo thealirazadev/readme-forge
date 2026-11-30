@@ -1,10 +1,11 @@
 from __future__ import annotations
 
+import json
 from pathlib import Path
 
 from readme_forge.detect import detect_languages, parse_manifests
 from readme_forge.scanner import scan_repo
-from readme_forge.summary import MAX_STRING_LEN, MAX_SUMMARY_BYTES, build_summary
+from readme_forge.summary import MAX_SCRIPTS, MAX_STRING_LEN, MAX_SUMMARY_BYTES, build_summary
 
 
 def _summarize(root: Path):
@@ -125,3 +126,38 @@ def test_license_hint_names_the_license_file(tmp_path: Path) -> None:
     assert _summarize(tmp_path).license_hint is None
     (tmp_path / "LICENSE.md").write_text("MIT License\n")
     assert _summarize(tmp_path).license_hint == "LICENSE.md"
+
+
+def test_size_cap_holds_for_a_single_manifest_with_many_scripts(tmp_path: Path) -> None:
+    scripts = {f"task-{i}": "echo " + "x" * 400 for i in range(1000)}
+    (tmp_path / "package.json").write_text(json.dumps({"name": "big", "scripts": scripts}))
+
+    summary = _summarize(tmp_path)
+
+    assert len(summary.to_json().encode("utf-8")) <= MAX_SUMMARY_BYTES
+    assert summary.manifests[0].name == "big"
+    assert len(summary.manifests[0].scripts) <= MAX_SCRIPTS
+
+
+def test_size_cap_trims_dependencies_of_the_last_manifest(tmp_path: Path) -> None:
+    deps = [f"package-{i} @ https://example.invalid/{'p' * 1500}" for i in range(30)]
+    content = '[project]\nname = "deps"\ndependencies = ' + json.dumps(deps) + "\n"
+    (tmp_path / "pyproject.toml").write_text(content)
+
+    summary = _summarize(tmp_path)
+
+    assert len(summary.to_json().encode("utf-8")) <= MAX_SUMMARY_BYTES
+    assert all(len(dep) <= MAX_STRING_LEN for dep in summary.manifests[0].dependencies)
+    assert summary.manifests[0].name == "deps"
+
+
+def test_script_names_and_dependency_strings_are_truncated(tmp_path: Path) -> None:
+    long_key = "k" * (MAX_STRING_LEN * 2)
+    (tmp_path / "package.json").write_text(
+        json.dumps({"scripts": {long_key: "run"}, "dependencies": {"d" * 2000: "1.0"}})
+    )
+
+    manifest = _summarize(tmp_path).manifests[0]
+
+    assert all(len(key) == MAX_STRING_LEN for key in manifest.scripts)
+    assert len(manifest.dependencies[0]) == MAX_STRING_LEN

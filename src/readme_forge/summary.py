@@ -102,12 +102,33 @@ def _detect_license_hint(root: Path) -> str | None:
     return None
 
 
+def _truncate_optional(value: str | None) -> str | None:
+    return None if value is None else _truncate(value)
+
+
+def _bound_manifest(manifest: Manifest) -> None:
+    """Truncate every string a manifest carries and cap its script count.
+
+    The merged ``scripts`` map was capped, but each manifest's own copy was not, so a
+    package.json with a thousand scripts produced a summary of several hundred kilobytes
+    that the size cap could not trim once only that manifest was left.
+    """
+    manifest.name = _truncate_optional(manifest.name)
+    manifest.description = _truncate_optional(manifest.description)
+    manifest.version = _truncate_optional(manifest.version)
+    manifest.scripts = {
+        _truncate(key): _truncate(value)
+        for key, value in list(manifest.scripts.items())[:MAX_SCRIPTS]
+    }
+    manifest.dependencies = [_truncate(dep) for dep in manifest.dependencies]
+
+
 def _merge_scripts(manifests: list[Manifest]) -> dict[str, str]:
     merged: dict[str, str] = {}
     for manifest in manifests:
         for key, value in manifest.scripts.items():
             if key not in merged:
-                merged[key] = _truncate(value)
+                merged[key] = value
     return dict(list(merged.items())[:MAX_SCRIPTS])
 
 
@@ -120,12 +141,7 @@ def build_summary(
 ) -> RepoSummary:
     """Assemble a deterministic, size-bounded RepoSummary from scan results."""
     for manifest in manifests:
-        if manifest.name is not None:
-            manifest.name = _truncate(manifest.name)
-        if manifest.description is not None:
-            manifest.description = _truncate(manifest.description)
-        if manifest.version is not None:
-            manifest.version = _truncate(manifest.version)
+        _bound_manifest(manifest)
     summary = RepoSummary(
         root_name=root.resolve().name or str(root),
         file_count=len(files),
@@ -156,6 +172,10 @@ def _enforce_size_cap(summary: RepoSummary) -> None:
             summary.scripts.pop(next(iter(summary.scripts)))
         elif len(summary.manifests) > 1:
             summary.manifests.pop()
+        elif summary.manifests and summary.manifests[0].scripts:
+            summary.manifests[0].scripts.popitem()
+        elif summary.manifests and summary.manifests[0].dependencies:
+            summary.manifests[0].dependencies.pop()
         elif summary.languages:
             summary.languages.pop()
         else:
