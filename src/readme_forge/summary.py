@@ -6,6 +6,7 @@ import json
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 
+from readme_forge import licenses
 from readme_forge.detect import LanguageStat, Manifest
 from readme_forge.scanner import ScannedFile
 
@@ -28,7 +29,7 @@ ENTRY_POINT_NAMES = {
 
 CI_MARKER_PATHS = (".github/workflows", ".gitlab-ci.yml", ".circleci")
 
-LICENSE_FILENAMES = ("LICENSE", "LICENSE.txt", "LICENSE.md")
+LICENSE_FILENAMES = ("LICENSE", "LICENSE.txt", "LICENSE.md", "LICENCE", "COPYING")
 
 
 @dataclass
@@ -43,6 +44,8 @@ class RepoSummary:
     has_tests: bool = False
     has_ci: bool = False
     license_hint: str | None = None
+    # SPDX identifier recognized in the license file's text, so the model does not guess one.
+    license: str | None = None
     notes: list[str] = field(default_factory=list)
 
     def to_dict(self) -> dict:
@@ -95,6 +98,11 @@ def _detect_has_ci(root: Path, files: list[ScannedFile]) -> bool:
     )
 
 
+def _identify_license(root: Path) -> str | None:
+    hint = _detect_license_hint(root)
+    return licenses.identify_license_file(root / hint) if hint is not None else None
+
+
 def _detect_license_hint(root: Path) -> str | None:
     for filename in LICENSE_FILENAMES:
         if (root / filename).is_file():
@@ -137,6 +145,7 @@ def build_summary(
         has_tests=_detect_has_tests(files),
         has_ci=_detect_has_ci(root, files),
         license_hint=_detect_license_hint(root),
+        license=_identify_license(root),
         notes=list(notes),
     )
     _enforce_size_cap(summary)
