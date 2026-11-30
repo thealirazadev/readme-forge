@@ -37,6 +37,7 @@ from readme_forge.renderer import (
 )
 from readme_forge.scanner import scan_repo
 from readme_forge.summary import RepoSummary, build_summary
+from readme_forge.writer import write_readme
 
 
 def _exit_with_error(err_console, message: str, exit_code: int, verbose: bool) -> None:
@@ -236,8 +237,7 @@ def _run(
             if not confirm_overwrite(str(output_path), interactive=True):
                 click.echo("Not overwriting; nothing written.")
                 sys.exit(0)
-        output_path.parent.mkdir(parents=True, exist_ok=True)  # e.g. --output docs/README.md
-        output_path.write_text(markdown_text, encoding="utf-8")
+        write_readme(output_path, markdown_text)
     except ReadmeForgeError as exc:
         _exit_with_error(err_console, exc.message, exc.exit_code, verbose)
     except OSError as exc:
