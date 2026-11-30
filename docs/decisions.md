@@ -22,6 +22,15 @@ subtrees. Secret names (`.env`, `.env.*`, `*.pem`, `*.key`, `id_rsa`, `*.p12`, `
 contents are never opened. A file that cannot be stat'ed or read is recorded as a note and
 skipped; one bad file never aborts the scan.
 
+Files are classified with `lstat` before anything is opened. A symlink is followed only when it
+resolves to a regular file inside the repository, so a cloned repository cannot point
+`package.json` at `~/.aws/credentials` or another file elsewhere on disk and have it read into
+the prompt. FIFOs, sockets, and device files are skipped: a FIFO would block the walk forever
+and `/dev/zero` reports a size of 0 while streaming bytes without end. Manifest and `.gitignore`
+reads go through `read_text_bounded`, which opens non-blocking, re-checks that the open
+descriptor is a regular file, and reads at most `MAX_FILE_SIZE + 1` bytes, so a file that grows
+between the stat and the read cannot blow past the size cap.
+
 ## 3. Top-level structure comes from scanned files only
 
 The summary's `top_level` list was originally a raw listing of the root directory. That leaked
