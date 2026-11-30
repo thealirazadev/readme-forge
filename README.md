@@ -5,7 +5,8 @@ readme-forge is a command-line tool that scans a code repository, infers what it
 ## Features
 
 - Walks a repository and detects languages by file extension and manifest files (`package.json`, `pyproject.toml`, `composer.json`, `pubspec.yaml`, `go.mod`, `Cargo.toml`, `Gemfile`, and similar).
-- Extracts declared scripts, entry points, and dependencies from those manifests.
+- Extracts declared scripts, entry points, dependencies, and licenses from those manifests
+  (including Poetry, `requirements.txt`, and `setup.cfg`), and identifies the `LICENSE` text.
 - Builds a compact structured summary of the repo (skips ignored paths, secrets, and large binaries).
 - Drafts a `README.md` with standard sections via the Anthropic Claude API.
 - Colored terminal output with progress while scanning and while calling the API.
