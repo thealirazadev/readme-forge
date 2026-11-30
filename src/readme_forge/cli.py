@@ -24,6 +24,7 @@ from readme_forge.errors import (
     WriteError,
     map_anthropic_error,
 )
+from readme_forge.grounding import check_draft
 from readme_forge.logging_setup import configure_logging
 from readme_forge.renderer import (
     WriteAction,
@@ -34,6 +35,7 @@ from readme_forge.renderer import (
     progress_step,
     render_preview,
     render_summary_recap,
+    render_warnings,
 )
 from readme_forge.scanner import scan_repo
 from readme_forge.summary import RepoSummary, build_summary
@@ -222,6 +224,8 @@ def _run(
 
     exists = output_path.exists()
     render_preview(console, markdown_text, str(output_path), exists)
+    # Shown before the write gate, so a confirmation is given with the warnings in view.
+    render_warnings(err_console, check_draft(markdown_text, summary, Path(path), output_path))
 
     try:
         action = decide_write_action(exists, overwrite, dry_run)

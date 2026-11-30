@@ -9,6 +9,7 @@ from enum import Enum
 import click
 from rich.console import Console
 from rich.markdown import Markdown
+from rich.markup import escape
 from rich.panel import Panel
 from rich.table import Table
 
@@ -55,6 +56,17 @@ def render_preview(console: Console, markdown_text: str, target_path: str, exist
     status = "(exists)" if exists else "(new file)"
     console.print(f"Target: {target_path} {status}")
     console.print(Panel(Markdown(markdown_text), title=target_path, expand=True))
+
+
+def render_warnings(console: Console, warnings: list[str]) -> None:
+    """Print draft-check warnings, one `Warning:`-prefixed line each, after the preview.
+
+    The text quotes the draft, which is model output, so it is escaped rather than read as
+    rich markup.
+    """
+    for warning in warnings:
+        # soft_wrap keeps each warning on one logical line, so URLs and paths stay copyable.
+        console.print(f"Warning: {escape(warning)}", style="yellow", soft_wrap=True)
 
 
 class WriteAction(Enum):
