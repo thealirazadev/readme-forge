@@ -71,12 +71,20 @@ pass `--overwrite` instead of hanging on input that will never arrive. A consequ
 piping `n` into the prompt also exits 4, because piped stdin is never interactive; the
 interactive decline path is covered by tests.
 
-## 7. Create the output directory on write
+## 7. Write atomically, create the directory, never follow a link
 
 `--output docs/README.md` into a folder that did not exist used to fail with an `OSError` and
-exit 1. The CLI now calls `mkdir(parents=True, exist_ok=True)` on the output's parent right
+exit 1. `write_readme` now calls `mkdir(parents=True, exist_ok=True)` on the output's parent right
 before writing, after the write gate has approved the write, so a refused or dry run still
 creates nothing.
+
+The draft is written to a temporary file in the same directory, flushed with `fsync`, and moved
+over the target with `os.replace`, so a write that fails or is interrupted leaves the previous
+README untouched rather than truncated, and no temporary file is left behind. An existing file
+keeps its permission bits; a new one gets the usual umask-based mode rather than the 0600 of a
+temporary file. If the output path is a symlink the write is refused (exit 1), whether or not
+its target exists: a cloned repository could ship `README.md` as a link to `~/.bashrc` or to a
+missing `~/.ssh/authorized_keys`, and writing through it would overwrite or create that file.
 
 ## 8. Typed errors map to exit codes and one-line messages
 
