@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import fnmatch
 import os
+import stat
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -76,40 +77,132 @@ def _is_secret(filename: str) -> bool:
     return any(fnmatch.fnmatch(filename, pattern) for pattern in SECRET_PATTERNS)
 
 
-def _load_gitignore_spec(root: Path) -> pathspec.PathSpec | None:
-    gitignore = root / ".gitignore"
-    if not gitignore.is_file():
-        return None
+class FileTooLargeError(OSError):
+    """A file exceeded MAX_FILE_SIZE while it was being read (it grew after the stat)."""
+
+
+def read_text_bounded(path: Path, limit: int = MAX_FILE_SIZE) -> str:
+    """Read a regular file as UTF-8 text, refusing anything that is not a regular file.
+
+    The stat taken during the walk can be stale, and a path can point at a FIFO or a device
+    such as /dev/zero. Opening non-blocking and checking the open descriptor means a FIFO
+    never blocks the scan and a device never streams unbounded data into memory, and reading
+    at most ``limit + 1`` bytes caps memory even if the file grows between stat and read.
+    """
+    flags = os.O_RDONLY | getattr(os, "O_NONBLOCK", 0) | getattr(os, "O_BINARY", 0)
+    fd = os.open(path, flags)
+    with os.fdopen(fd, "rb") as handle:
+        if not stat.S_ISREG(os.fstat(handle.fileno()).st_mode):
+            raise OSError(f"not a regular file: {path}")
+        data = handle.read(limit + 1)
+    if len(data) > limit:
+        raise FileTooLargeError(f"file larger than {limit} bytes: {path}")
+    return data.decode("utf-8", errors="replace")
+
+
+def _load_gitignore_spec(directory: Path) -> pathspec.PathSpec | None:
     try:
-        lines = gitignore.read_text(encoding="utf-8", errors="replace").splitlines()
-    except OSError:
+        lines = read_text_bounded(directory / ".gitignore").splitlines()
+    except OSError:  # missing, unreadable, oversized, or not a regular file
         return None
     return pathspec.PathSpec.from_lines("gitignore", lines)
+
+
+class GitignoreRules:
+    """Patterns from every ``.gitignore`` in the tree, applied the way git applies them.
+
+    Each file's patterns are relative to the directory that holds it, and a deeper file
+    overrides a shallower one, so ``!keep.log`` in a subdirectory re-includes a path that the
+    root ignored, and ``dist/`` in ``web/.gitignore`` ignores ``web/dist`` but not ``dist``.
+    """
+
+    def __init__(self) -> None:
+        self._specs: dict[str, pathspec.PathSpec] = {}
+
+    def load(self, directory: Path, rel_dir: str) -> None:
+        """Load ``directory/.gitignore`` (if any) as the rules for repo-relative rel_dir."""
+        spec = _load_gitignore_spec(directory)
+        if spec is not None:
+            self._specs[rel_dir] = spec
+
+    def is_ignored(self, rel_path: str, is_dir: bool = False) -> bool:
+        """Return True if repo-relative rel_path (POSIX separators) is ignored."""
+        parts = rel_path.split("/")
+        decision: bool | None = None
+        for depth in range(len(parts)):
+            spec = self._specs.get("/".join(parts[:depth]))
+            if spec is None:
+                continue
+            sub_path = "/".join(parts[depth:]) + ("/" if is_dir else "")
+            include = spec.check_file(sub_path).include
+            if include is not None:
+                decision = include
+        return bool(decision)
+
+
+def _resolve_regular_file(
+    full_path: Path, root_resolved: Path, rel_str: str, notes: list[str]
+) -> os.stat_result | None:
+    """Return the stat of the regular file behind full_path, or None (with a note) to skip it.
+
+    Symlinks are followed only when their target stays inside the repository, so a link such
+    as ``package.json -> ~/.aws/credentials`` can never pull a file from elsewhere on disk into
+    the summary. FIFOs, sockets, and device files are skipped outright.
+    """
+    try:
+        st = full_path.stat(follow_symlinks=False)
+    except OSError:
+        notes.append(f"skipped unreadable file: {rel_str}")
+        return None
+
+    if stat.S_ISLNK(st.st_mode):
+        try:
+            target = full_path.resolve(strict=True)
+            st = target.stat()
+        except (OSError, RuntimeError):
+            notes.append(f"skipped broken symlink: {rel_str}")
+            return None
+        if not target.is_relative_to(root_resolved):
+            notes.append(f"skipped symlink pointing outside the repository: {rel_str}")
+            return None
+        if _is_secret(target.name):
+            notes.append(f"skipped secret file: {rel_str}")
+            return None
+
+    if not stat.S_ISREG(st.st_mode):
+        notes.append(f"skipped non-regular file: {rel_str}")
+        return None
+    return st
 
 
 def scan_repo(root: Path) -> ScanResult:
     """Walk root, applying ignore/secret/size rules, collecting file metadata.
 
     Only the contents of recognized manifest files are read; every other file
-    body is skipped. Unreadable files are noted and skipped, never fatal.
+    body is skipped. Unreadable files, symlinks leaving the repository, and anything
+    that is not a regular file are noted and skipped, never fatal.
     """
     result = ScanResult(root=root)
-    spec = _load_gitignore_spec(root)
+    root_resolved = root.resolve()
+    rules = GitignoreRules()
 
     for dirpath, dirnames, filenames in os.walk(root):
-        dirnames[:] = sorted(d for d in dirnames if d not in BUILTIN_IGNORE_DIRS)
         rel_dir = Path(dirpath).relative_to(root)
+        rel_dir_str = "" if str(rel_dir) == "." else rel_dir.as_posix()
+        rules.load(Path(dirpath), rel_dir_str)
 
-        if spec is not None:
-            dirnames[:] = [
-                d for d in dirnames if not spec.match_file(f"{(rel_dir / d).as_posix()}/")
-            ]
+        dirnames[:] = sorted(
+            d
+            for d in dirnames
+            if d not in BUILTIN_IGNORE_DIRS
+            and not rules.is_ignored((rel_dir / d).as_posix(), is_dir=True)
+        )
 
         for filename in sorted(filenames):
-            rel_path = rel_dir / filename if str(rel_dir) != "." else Path(filename)
+            rel_path = rel_dir / filename if rel_dir_str else Path(filename)
             rel_str = rel_path.as_posix()
 
-            if spec is not None and spec.match_file(rel_str):
+            if rules.is_ignored(rel_str):
                 continue
 
             if _is_secret(filename):
@@ -117,11 +210,10 @@ def scan_repo(root: Path) -> ScanResult:
                 continue
 
             full_path = root / rel_path
-            try:
-                size = full_path.stat().st_size
-            except OSError:
-                result.notes.append(f"skipped unreadable file: {rel_str}")
+            st = _resolve_regular_file(full_path, root_resolved, rel_str, result.notes)
+            if st is None:
                 continue
+            size = st.st_size
 
             if size > MAX_FILE_SIZE:
                 result.notes.append(f"skipped large file ({size} bytes): {rel_str}")
@@ -133,9 +225,9 @@ def scan_repo(root: Path) -> ScanResult:
 
             if filename in RECOGNIZED_MANIFESTS:
                 try:
-                    result.manifest_contents[rel_str] = full_path.read_text(
-                        encoding="utf-8", errors="replace"
-                    )
+                    result.manifest_contents[rel_str] = read_text_bounded(full_path)
+                except FileTooLargeError:
+                    result.notes.append(f"skipped manifest that grew past the size cap: {rel_str}")
                 except OSError:
                     result.notes.append(f"skipped unreadable manifest: {rel_str}")
 
