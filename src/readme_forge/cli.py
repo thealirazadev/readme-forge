@@ -12,7 +12,7 @@ import click
 from dotenv import find_dotenv, load_dotenv
 
 from readme_forge import __version__
-from readme_forge.api import draft_readme
+from readme_forge.api import Draft, draft_readme
 from readme_forge.config import resolve_color, resolve_model, resolve_sections
 from readme_forge.detect import detect_languages, parse_manifests
 from readme_forge.errors import (
@@ -68,6 +68,18 @@ def _get_api_key() -> str:
     if not api_key:
         raise ApiKeyMissingError("set ANTHROPIC_API_KEY or add it to .env to draft a README")
     return api_key
+
+
+def _describe_request(draft: Draft) -> str:
+    """One line of request detail for --verbose: request id, model, and token usage."""
+
+    def known(value: object) -> str:
+        return "unknown" if value is None else str(value)
+
+    return (
+        f"API request: id {known(draft.request_id)}, model {known(draft.model)}, "
+        f"tokens in {known(draft.input_tokens)} / out {known(draft.output_tokens)}"
+    )
 
 
 EXAMPLES = """\
@@ -213,12 +225,16 @@ def _run(
     try:
         api_key = _get_api_key()
         with progress_step(console, quiet, "Drafting README with Claude..."):
-            markdown_text = draft_readme(summary, resolved_sections, resolved_model, api_key)
+            draft = draft_readme(summary, resolved_sections, resolved_model, api_key)
     except anthropic.APIError as exc:
         friendly = map_anthropic_error(exc)
         _exit_with_error(err_console, friendly.message, friendly.exit_code, verbose)
     except ReadmeForgeError as exc:
         _exit_with_error(err_console, exc.message, exc.exit_code, verbose)
+
+    if verbose:
+        console.print(_describe_request(draft))
+    markdown_text = draft.text
 
     exists = output_path.exists()
     render_preview(console, markdown_text, str(output_path), exists)

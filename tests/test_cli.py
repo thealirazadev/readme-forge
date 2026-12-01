@@ -10,7 +10,9 @@ import anthropic
 import pytest
 from click.testing import CliRunner
 
+from readme_forge.api import Draft
 from readme_forge.cli import main
+from readme_forge.errors import ApiTruncatedError
 
 
 @pytest.fixture
@@ -44,7 +46,7 @@ def test_dry_run_previews_and_writes_nothing(
     runner: CliRunner, fixtures_dir: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-ant-test")
-    with mock.patch("readme_forge.cli.draft_readme", return_value="# Sample README\n"):
+    with mock.patch("readme_forge.cli.draft_readme", return_value=Draft("# Sample README\n")):
         result = runner.invoke(main, [str(fixtures_dir / "python_repo"), "--dry-run"])
     assert result.exit_code == 0
     assert "Dry run: nothing written." in result.output
@@ -80,7 +82,7 @@ def test_new_file_writes_without_prompt(
 ) -> None:
     monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-ant-test")
     (tmp_path / "app.py").write_text("print('hi')\n")
-    with mock.patch("readme_forge.cli.draft_readme", return_value="# New\n"):
+    with mock.patch("readme_forge.cli.draft_readme", return_value=Draft("# New\n")):
         result = runner.invoke(main, [str(tmp_path)])
     assert result.exit_code == 0
     assert "OK: wrote" in result.output
@@ -93,7 +95,7 @@ def test_existing_readme_without_overwrite_non_interactive_exits_4(
     monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-ant-test")
     (tmp_path / "app.py").write_text("print('hi')\n")
     (tmp_path / "README.md").write_text("old content\n")
-    with mock.patch("readme_forge.cli.draft_readme", return_value="# New\n"):
+    with mock.patch("readme_forge.cli.draft_readme", return_value=Draft("# New\n")):
         result = runner.invoke(main, [str(tmp_path)])
     assert result.exit_code == 4
     assert "--overwrite" in result.output
@@ -106,7 +108,7 @@ def test_existing_readme_with_overwrite_writes_without_prompt(
     monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-ant-test")
     (tmp_path / "app.py").write_text("print('hi')\n")
     (tmp_path / "README.md").write_text("old content\n")
-    with mock.patch("readme_forge.cli.draft_readme", return_value="# New\n"):
+    with mock.patch("readme_forge.cli.draft_readme", return_value=Draft("# New\n")):
         result = runner.invoke(main, [str(tmp_path), "--overwrite"])
     assert result.exit_code == 0
     assert (tmp_path / "README.md").read_text() == "# New\n"
@@ -119,7 +121,7 @@ def test_output_flag_writes_to_custom_path(
     (tmp_path / "app.py").write_text("print('hi')\n")
     custom_output = tmp_path / "docs" / "README.md"
     custom_output.parent.mkdir()
-    with mock.patch("readme_forge.cli.draft_readme", return_value="# New\n"):
+    with mock.patch("readme_forge.cli.draft_readme", return_value=Draft("# New\n")):
         result = runner.invoke(main, [str(tmp_path), "--output", str(custom_output)])
     assert result.exit_code == 0
     assert custom_output.read_text() == "# New\n"
@@ -136,7 +138,7 @@ def test_quiet_suppresses_recap(
     runner: CliRunner, fixtures_dir: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-ant-test")
-    with mock.patch("readme_forge.cli.draft_readme", return_value="# S\n"):
+    with mock.patch("readme_forge.cli.draft_readme", return_value=Draft("# S\n")):
         result = runner.invoke(main, [str(fixtures_dir / "python_repo"), "--dry-run", "--quiet"])
     assert result.exit_code == 0
     assert "Primary language" not in result.output
@@ -146,11 +148,45 @@ def test_verbose_shows_resolved_config(
     runner: CliRunner, fixtures_dir: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-ant-test")
-    with mock.patch("readme_forge.cli.draft_readme", return_value="# S\n"):
+    with mock.patch("readme_forge.cli.draft_readme", return_value=Draft("# S\n")):
         result = runner.invoke(main, [str(fixtures_dir / "python_repo"), "--dry-run", "--verbose"])
     assert result.exit_code == 0
     assert "Resolved model" in result.output
     assert "Resolved sections" in result.output
+    assert "API request: id unknown" in result.output
+
+
+def test_verbose_shows_request_id_and_token_usage(
+    runner: CliRunner, fixtures_dir: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-ant-test")
+    draft = Draft("# S\n", model="m-1", input_tokens=812, output_tokens=304, request_id="req_9")
+    with mock.patch("readme_forge.cli.draft_readme", return_value=draft):
+        result = runner.invoke(main, [str(fixtures_dir / "python_repo"), "--dry-run", "--verbose"])
+    assert result.exit_code == 0
+    assert "API request: id req_9, model m-1, tokens in 812 / out 304" in result.output
+
+
+def test_default_output_omits_request_detail(
+    runner: CliRunner, fixtures_dir: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-ant-test")
+    with mock.patch("readme_forge.cli.draft_readme", return_value=Draft("# S\n")):
+        result = runner.invoke(main, [str(fixtures_dir / "python_repo"), "--dry-run"])
+    assert "API request" not in result.output
+
+
+def test_truncated_draft_exits_3_and_writes_nothing(
+    runner: CliRunner, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-ant-test")
+    (tmp_path / "app.py").write_text("print('hi')\n")
+    error = ApiTruncatedError("the draft was cut off at the 8192-token output limit")
+    with mock.patch("readme_forge.cli.draft_readme", side_effect=error):
+        result = runner.invoke(main, [str(tmp_path), "--overwrite"])
+    assert result.exit_code == 3
+    assert "cut off" in result.output
+    assert not (tmp_path / "README.md").exists()
 
 
 def test_unexpected_error_exits_1_without_traceback_by_default(
@@ -170,7 +206,7 @@ def test_output_into_a_missing_directory_creates_it(
     monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-ant-test")
     (tmp_path / "app.py").write_text("print('hi')\n")
     target = tmp_path / "docs" / "guide" / "README.md"
-    with mock.patch("readme_forge.cli.draft_readme", return_value="# New\n"):
+    with mock.patch("readme_forge.cli.draft_readme", return_value=Draft("# New\n")):
         result = runner.invoke(main, [str(tmp_path), "--output", str(target)])
     assert result.exit_code == 0, result.output
     assert target.read_text() == "# New\n"

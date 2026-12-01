@@ -51,6 +51,18 @@ class ApiOtherError(ApiError):
     """Any other Claude API failure (HTTP error or unexpected response)."""
 
 
+class ApiTruncatedError(ApiError):
+    """The response stopped at the output token limit, so the draft is incomplete."""
+
+
+class ApiRefusalError(ApiError):
+    """The model declined to produce a draft."""
+
+
+class ApiEmptyResponseError(ApiError):
+    """The response contained no Markdown text."""
+
+
 class WriteError(ReadmeForgeError):
     """Writing the README to disk failed (permissions, missing parent dir, etc.)."""
 
