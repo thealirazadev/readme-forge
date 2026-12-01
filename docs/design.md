@@ -40,6 +40,24 @@ readme-forge [OPTIONS] PATH
 - Under `--quiet`, the preview panel border/title may be omitted but the draft content is still shown (unless `--dry-run` is piped, where the raw Markdown is printed to stdout for redirection).
 - Under `--dry-run`, print the draft and stop; state clearly "Dry run: nothing written."
 
+## Draft checks
+
+After the preview and before the write gate, the draft is checked against the repository and
+each problem is printed to stderr as one `Warning:` line (also under `--quiet`). The checks:
+
+- `npm`/`pnpm`/`yarn`/`bun run <script>`, `npm test`, `npm start`, and `composer run <script>`
+  in code name a script declared in a scanned `package.json` or `composer.json`.
+- `make <target>` in code names a target of the root Makefile (skipped when it `include`s
+  other files).
+- Relative links, images, and `src`/`href` attributes outside code point to a file that exists
+  inside the repository, resolved from the README's directory.
+- GitHub Actions badges name a workflow file under `.github/workflows/`.
+- `git clone` URLs, and GitHub or shields.io URLs that name this repository, match the
+  `origin` remote in `.git/config` (credentials in the remote URL are never printed).
+
+Warnings never block the write; they are shown so a confirmation is given with them in view.
+At most 20 are printed. No warnings does not mean the draft is correct.
+
 ## Confirm-before-write (the write gate)
 
 Decision table:
