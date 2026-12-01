@@ -1,0 +1,120 @@
+"""Mask credentials in manifest values before they are sent to the API.
+
+Secret files are never read, but manifests are, and their values are copied verbatim into
+the prompt: a ``deploy`` script with an inline token, a pip dependency installed from
+``https://user:token@host/...``, or an ``Authorization`` header in a curl command would all
+leave the machine. Each rule below keeps the surrounding text so the model still sees what
+the command does, and replaces only the secret with ``REDACTED``.
+"""
+
+from __future__ import annotations
+
+import re
+
+REDACTED = "REDACTED"
+
+# Tokens with a recognizable vendor prefix. Matched anywhere in a value.
+_TOKEN_PATTERNS = (
+    r"sk-ant-[A-Za-z0-9_-]{16,}",  # Anthropic
+    r"sk-(?:proj-)?[A-Za-z0-9_-]{32,}",  # OpenAI
+    r"gh[pousr]_[A-Za-z0-9]{30,}",  # GitHub
+    r"github_pat_[A-Za-z0-9_]{30,}",  # GitHub fine-grained
+    r"glpat-[A-Za-z0-9_-]{20,}",  # GitLab
+    r"xox[abposr]-[A-Za-z0-9-]{10,}",  # Slack
+    r"(?:AKIA|ASIA)[0-9A-Z]{16}",  # AWS access key id
+    r"AIza[0-9A-Za-z_-]{35}",  # Google API key
+    r"npm_[A-Za-z0-9]{36}",  # npm
+    r"pypi-[A-Za-z0-9_-]{50,}",  # PyPI
+    r"(?:sk|rk)_(?:live|test)_[0-9A-Za-z]{16,}",  # Stripe
+    r"eyJ[A-Za-z0-9_-]{8,}\.eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}",  # JWT
+)
+_TOKEN = re.compile(r"\b(?:" + "|".join(_TOKEN_PATTERNS) + r")")
+
+_PRIVATE_KEY = re.compile(
+    r"-----BEGIN [A-Z ]*PRIVATE KEY-----.*?(?:-----END [A-Z ]*PRIVATE KEY-----|\Z)", re.DOTALL
+)
+
+# scheme://user:password@host -> scheme://user:REDACTED@host (and scheme://token@host).
+_URL_USERINFO = re.compile(r"(?P<prefix>\b[a-z][a-z0-9+.-]*://)(?P<userinfo>[^\s/@'\"]+)@", re.I)
+
+# Authorization: Bearer <token>, including inside curl -H "..."
+_AUTH_HEADER = re.compile(
+    r"(?P<prefix>\bauthorization\s*[:=]\s*(?:bearer|basic|token|digest)?\s*)(?P<value>[^\s'\"]+)",
+    re.I,
+)
+
+_SECRET_NAME = (
+    r"[A-Za-z0-9_.-]*(?:token|secret|passw(?:or)?d|api[_-]?key|access[_-]?key|private[_-]?key"
+    r"|credentials?)[A-Za-z0-9_.-]*"
+)
+
+# NAME=value (NPM_TOKEN=abc, password=hunter2) where NAME looks like a secret. "==" is skipped so
+# a pinned dependency such as token-utils==1.0 is left alone, and ":" counts only when the value
+# follows directly, so prose like "Password: reset flows" is not touched.
+_ASSIGNMENT = re.compile(
+    r"(?P<prefix>\b" + _SECRET_NAME + r"(?:\s*=(?!=)\s*|:(?=[^\s/]))(?P<quote>['\"]?))"
+    r"(?P<value>[^\s'\"]+)",
+    re.I,
+)
+
+# --token=value, --password "value". A value after a space is masked only when it looks like a
+# secret, because flags such as --password-stdin or --no-token take no value at all.
+_FLAG = re.compile(
+    r"(?P<prefix>(?<![A-Za-z0-9_-])--?(?P<name>" + _SECRET_NAME + r")(?P<sep>=|\s+)"
+    r"(?P<quote>['\"]?))(?P<value>[^\s'\"]+)",
+    re.I,
+)
+
+# A value that only refers to a secret held elsewhere is kept: $TOKEN, ${TOKEN}, %TOKEN%,
+# $(cat file), {{ secrets.X }}, <token>.
+_REFERENCE = re.compile(r"^(?:\$|%[A-Za-z_]|\{\{|<|\()")
+
+# A lone userinfo (https://<token>@host) is masked only when it is long enough to be a token,
+# so ssh://git@host and https://user@host keep their user name.
+_MIN_LONE_TOKEN_LEN = 16
+
+
+def _looks_like_secret(value: str) -> bool:
+    return (
+        len(value) >= 8
+        and not value.startswith(("-", "/", "."))
+        and any(c.isalpha() for c in value)
+        and any(c.isdigit() for c in value)
+    )
+
+
+def _mask_userinfo(match: re.Match[str]) -> str:
+    userinfo = match.group("userinfo")
+    user, sep, password = userinfo.partition(":")
+    if sep:
+        if _REFERENCE.match(password) or password == REDACTED:
+            return match.group(0)
+        return f"{match.group('prefix')}{user}:{REDACTED}@"
+    if _REFERENCE.match(userinfo) or len(userinfo) < _MIN_LONE_TOKEN_LEN:
+        return match.group(0)
+    return f"{match.group('prefix')}{REDACTED}@"
+
+
+def _mask_value(match: re.Match[str]) -> str:
+    value = match.group("value")
+    if _REFERENCE.match(value) or value == REDACTED:
+        return match.group(0)
+    return f"{match.group('prefix')}{REDACTED}"
+
+
+def _mask_flag(match: re.Match[str]) -> str:
+    if match.group("sep") != "=" and not match.group("quote"):
+        if not _looks_like_secret(match.group("value")):
+            return match.group(0)
+    return _mask_value(match)
+
+
+def redact(value: str) -> str:
+    """Return value with anything that looks like a credential replaced by REDACTED."""
+    value = _PRIVATE_KEY.sub(REDACTED, value)
+    value = _TOKEN.sub(REDACTED, value)
+    value = _URL_USERINFO.sub(_mask_userinfo, value)
+    value = _AUTH_HEADER.sub(_mask_value, value)
+    value = _ASSIGNMENT.sub(_mask_value, value)
+    value = _FLAG.sub(_mask_flag, value)
+    return value

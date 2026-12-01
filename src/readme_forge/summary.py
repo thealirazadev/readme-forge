@@ -7,6 +7,7 @@ from dataclasses import asdict, dataclass, field
 from pathlib import Path
 
 from readme_forge.detect import LanguageStat, Manifest
+from readme_forge.redact import redact
 from readme_forge.scanner import ScannedFile
 
 MAX_TOP_LEVEL = 40
@@ -102,12 +103,42 @@ def _detect_license_hint(root: Path) -> str | None:
     return None
 
 
+def _bound_manifest(manifest: Manifest) -> bool:
+    """Redact and truncate every string a manifest carries and cap its script count.
+
+    Returns True if a credential-like value was masked. The merged ``scripts`` map was capped,
+    but each manifest's own copy was not, so a package.json with a thousand scripts produced a
+    summary of several hundred kilobytes that the size cap could not trim once only that
+    manifest was left.
+    """
+    redacted = False
+
+    def clean(value: str) -> str:
+        nonlocal redacted
+        masked = redact(value)
+        redacted = redacted or masked != value
+        # Redact before truncating so a token cut at the length limit is still recognized.
+        return _truncate(masked)
+
+    def clean_optional(value: str | None) -> str | None:
+        return None if value is None else clean(value)
+
+    manifest.name = clean_optional(manifest.name)
+    manifest.description = clean_optional(manifest.description)
+    manifest.version = clean_optional(manifest.version)
+    manifest.scripts = {
+        _truncate(key): clean(value) for key, value in list(manifest.scripts.items())[:MAX_SCRIPTS]
+    }
+    manifest.dependencies = [clean(dep) for dep in manifest.dependencies]
+    return redacted
+
+
 def _merge_scripts(manifests: list[Manifest]) -> dict[str, str]:
     merged: dict[str, str] = {}
     for manifest in manifests:
         for key, value in manifest.scripts.items():
             if key not in merged:
-                merged[key] = _truncate(value)
+                merged[key] = value
     return dict(list(merged.items())[:MAX_SCRIPTS])
 
 
@@ -119,13 +150,10 @@ def build_summary(
     notes: list[str],
 ) -> RepoSummary:
     """Assemble a deterministic, size-bounded RepoSummary from scan results."""
+    notes = list(notes)
     for manifest in manifests:
-        if manifest.name is not None:
-            manifest.name = _truncate(manifest.name)
-        if manifest.description is not None:
-            manifest.description = _truncate(manifest.description)
-        if manifest.version is not None:
-            manifest.version = _truncate(manifest.version)
+        if _bound_manifest(manifest):
+            notes.append(f"redacted credential-like values in {manifest.path}")
     summary = RepoSummary(
         root_name=root.resolve().name or str(root),
         file_count=len(files),
@@ -156,6 +184,10 @@ def _enforce_size_cap(summary: RepoSummary) -> None:
             summary.scripts.pop(next(iter(summary.scripts)))
         elif len(summary.manifests) > 1:
             summary.manifests.pop()
+        elif summary.manifests and summary.manifests[0].scripts:
+            summary.manifests[0].scripts.popitem()
+        elif summary.manifests and summary.manifests[0].dependencies:
+            summary.manifests[0].dependencies.pop()
         elif summary.languages:
             summary.languages.pop()
         else:

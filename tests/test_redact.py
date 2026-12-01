@@ -1,0 +1,120 @@
+"""Tests for masking credentials in manifest values before they reach the prompt."""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+import pytest
+
+from readme_forge.detect import parse_manifests
+from readme_forge.redact import REDACTED, redact
+from readme_forge.scanner import scan_repo
+from readme_forge.summary import build_summary
+
+
+@pytest.mark.parametrize(
+    ("value", "expected"),
+    [
+        ("NPM_TOKEN=abc123def npm publish", "NPM_TOKEN=REDACTED npm publish"),
+        ("export AWS_ACCESS_KEY_ID=AKIAIOSFODNN7EXAMPLE", "export AWS_ACCESS_KEY_ID=REDACTED"),
+        ("password:hunter2", "password:REDACTED"),
+        ("mysql -u root --password=hunter2 db", "mysql -u root --password=REDACTED db"),
+        ("deploy --token abcd1234efgh", "deploy --token REDACTED"),
+        ('deploy --api-key "plain words"', 'deploy --api-key "REDACTED words"'),
+        (
+            'curl -H "Authorization: Bearer abcdef123456" https://api.example.com',
+            'curl -H "Authorization: Bearer REDACTED" https://api.example.com',
+        ),
+        (
+            "pkg @ git+https://user:s3cr3t@github.com/org/repo",
+            "pkg @ git+https://user:REDACTED@github.com/org/repo",
+        ),
+        ("postgres://app:pa55@localhost:5432/db", "postgres://app:REDACTED@localhost:5432/db"),
+        (
+            "git clone https://ghp_abcdefghijklmnopqrstuvwxyz0123456789@github.com/o/r",
+            "git clone https://REDACTED@github.com/o/r",
+        ),
+        (
+            "git clone https://0123456789abcdef0123@git.example.com/o/r",
+            "git clone https://REDACTED@git.example.com/o/r",
+        ),
+        ("use sk-ant-api03-abcdefghijklmnopqrstuvwxyz here", "use REDACTED here"),
+        ("xoxb-1234567890-abcdefghij", REDACTED),
+        ("AIza" + "A" * 35, REDACTED),
+        ("eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0NTY3ODkwIn0.c2lnbmF0dXJlMTIz", REDACTED),
+        (
+            'echo "-----BEGIN RSA PRIVATE KEY-----\nMIIB\n-----END RSA PRIVATE KEY-----"',
+            'echo "REDACTED"',
+        ),
+    ],
+)
+def test_redact_masks_credentials(value: str, expected: str) -> None:
+    assert redact(value) == expected
+
+
+@pytest.mark.parametrize(
+    "value",
+    [
+        "API_KEY=$API_KEY node server.js",
+        "TOKEN=${TOKEN} ./deploy.sh",
+        "curl -H 'Authorization: Bearer $GITHUB_TOKEN' https://api.github.com",
+        "deploy --token {{ secrets.DEPLOY }}",
+        "git clone ssh://git@github.com/org/repo",
+        "git clone https://user@github.com/org/repo",
+        "docker login --password-stdin",
+        "deploy --token-file ./secrets/token",
+        "token-utils==1.0",
+        "Password: reset flows for your users",
+        "Manage API keys and tokens for your team",
+        "jest --passWithNoTests",
+        "webpack --mode production",
+        "https://registry.npmjs.org/",
+    ],
+)
+def test_redact_leaves_ordinary_values_alone(value: str) -> None:
+    assert redact(value) == value
+
+
+def test_redact_is_idempotent() -> None:
+    once = redact("NPM_TOKEN=abc123def https://u:p@h.example.com")
+    assert redact(once) == once
+
+
+def test_summary_redacts_manifest_values_and_notes_it(tmp_path: Path) -> None:
+    (tmp_path / "package.json").write_text(
+        json.dumps(
+            {
+                "name": "svc",
+                "description": "Service. Set password=hunter2 to log in.",
+                "scripts": {
+                    "deploy": "NPM_TOKEN=npm_" + "a" * 36 + " npm publish",
+                    "test": "jest",
+                },
+            }
+        )
+    )
+    (tmp_path / "pyproject.toml").write_text(
+        '[project]\nname = "py"\n'
+        'dependencies = ["lib @ git+https://bot:ghs_' + "b" * 36 + '@github.com/o/lib"]\n'
+    )
+    scan = scan_repo(tmp_path)
+    manifests = parse_manifests(scan.manifest_contents, scan.notes)
+
+    summary = build_summary(tmp_path, scan.files, [], manifests, scan.notes)
+    payload = summary.to_json()
+
+    assert "hunter2" not in payload
+    assert "a" * 36 not in payload
+    assert "b" * 36 not in payload
+    assert summary.scripts["deploy"] == "NPM_TOKEN=REDACTED npm publish"
+    assert summary.scripts["test"] == "jest"
+    assert "redacted credential-like values in package.json" in summary.notes
+    assert "redacted credential-like values in pyproject.toml" in summary.notes
+
+
+def test_summary_without_credentials_adds_no_note(fixtures_dir: Path) -> None:
+    scan = scan_repo(fixtures_dir / "node_repo")
+    manifests = parse_manifests(scan.manifest_contents, scan.notes)
+    summary = build_summary(fixtures_dir / "node_repo", scan.files, [], manifests, scan.notes)
+    assert not any("redacted" in note for note in summary.notes)

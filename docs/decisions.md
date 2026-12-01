@@ -120,3 +120,24 @@ Runtime and dev dependencies are pinned with `==` in `pyproject.toml`, and `requ
 pins the full transitive set. CI installs the lockfile first and then the package with its dev
 extras, on Python 3.10 and 3.12, so the lowest supported version is always exercised. Coverage
 is part of every `pytest` run through `addopts`, with `fail_under = 90` in the coverage config.
+
+## 13. Redact credentials in manifest values
+
+Secret files are never opened, but manifests are, and their values reach the prompt verbatim.
+Real manifests carry credentials more often than they should: `"deploy": "NPM_TOKEN=... npm
+publish"`, a pip dependency installed from `git+https://bot:token@github.com/...`, or a curl
+script with an `Authorization: Bearer` header. `redact.py` masks these with `REDACTED` while
+keeping the surrounding command, so the model can still say what `deploy` does. It matches
+vendor token prefixes, private key blocks, URL passwords, `Authorization` headers, `NAME=value`
+where the name contains token, secret, password, api key, access key, or credential, and the
+value of flags with such names. References such as `$TOKEN`, `${TOKEN}`, or `{{ secrets.X }}`
+are left alone because they are not secrets themselves. To keep false positives on prose low,
+`name: value` counts only without a space after the colon, `==` pins are skipped, and a flag
+value given after a space is masked only when it looks like a token (eight or more characters
+mixing letters and digits). Redaction runs before truncation so a token cut at the length limit
+is still recognized, and the summary gains a note naming each manifest that had a value masked.
+
+Each manifest's own scripts are capped at the same 30 entries as the merged map, script names
+and dependency strings are truncated like every other string, and the size cap can trim the last
+remaining manifest's scripts and dependencies. Before this, one `package.json` with a thousand
+scripts produced a 425 KB summary against the 20 KB cap.
