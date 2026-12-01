@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import json
+import os
+import subprocess
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 
@@ -83,16 +85,58 @@ def _detect_has_tests(files: list[ScannedFile]) -> bool:
     return False
 
 
-def _detect_has_ci(root: Path, files: list[ScannedFile]) -> bool:
-    if (root / ".github" / "workflows").is_dir():
+def _is_ci_config(path: str) -> bool:
+    """Whether a repo-relative path is a configuration file a hosted CI service would run."""
+    if path == ".gitlab-ci.yml" or path.startswith(".circleci/"):
         return True
-    # Markers are either files (.gitlab-ci.yml) or directories (.circleci), so match a scanned
-    # path that is the marker itself or lives under it.
-    return any(
-        f.relative_path == marker or f.relative_path.startswith(f"{marker}/")
-        for f in files
-        for marker in CI_MARKER_PATHS
-    )
+    # GitHub Actions only runs .yml/.yaml files placed directly in .github/workflows; a README
+    # or a subdirectory there defines no workflow.
+    directory, _, filename = path.rpartition("/")
+    return directory == ".github/workflows" and filename.endswith((".yml", ".yaml"))
+
+
+# git ls-files on a local index is fast; this only guards against a hung git.
+GIT_TIMEOUT_SECONDS = 10
+
+
+def _git_tracked_ci_paths(root: Path) -> set[str] | None:
+    """Tracked paths under the CI markers, or None when git cannot answer for root.
+
+    Only a root that is the top of a work tree (it has its own .git) is asked, so a project
+    unpacked inside some unrelated repository is judged by its files, not by that repository.
+    The repository may be untrusted, so its fsmonitor hook is disabled and inherited GIT_*
+    variables, which could point git at another repository, are dropped.
+    """
+    if not (root / ".git").exists():
+        return None
+    env = {key: value for key, value in os.environ.items() if not key.startswith("GIT_")}
+    try:
+        completed = subprocess.run(
+            ["git", "-c", "core.fsmonitor=false", "ls-files", "-z", "--", *CI_MARKER_PATHS],
+            cwd=root,
+            env=env,
+            capture_output=True,
+            timeout=GIT_TIMEOUT_SECONDS,
+            check=False,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return None
+    if completed.returncode != 0:
+        return None
+    output = completed.stdout.decode("utf-8", errors="replace")
+    return {path for path in output.split("\0") if path}
+
+
+def _detect_has_ci(root: Path, files: list[ScannedFile]) -> bool:
+    """Whether the repository defines CI, judged by what is committed when git can tell.
+
+    Checking the directory on disk counted a gitignored, untracked or empty .github/workflows
+    as CI. In a git work tree only tracked files count; otherwise the scanned files do, which
+    already exclude gitignored paths.
+    """
+    tracked = _git_tracked_ci_paths(root)
+    candidates = tracked if tracked is not None else {f.relative_path for f in files}
+    return any(_is_ci_config(path) for path in candidates)
 
 
 def _detect_license_hint(root: Path) -> str | None:
