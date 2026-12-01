@@ -49,14 +49,23 @@ makes tests stable, and means two runs on an unchanged repository send the same 
 
 ## 5. Parse the common manifests, tolerate bad ones
 
-`package.json`, `pyproject.toml`, `go.mod`, `Cargo.toml`, `composer.json`, `pubspec.yaml`, and
-`Gemfile` have parsers. The remaining recognized manifests (`setup.py`, `setup.cfg`,
-`requirements.txt`, `build.gradle`, `pom.xml`) are still counted as files and influence language
-detection, but their fields are not extracted. JSON manifests use `json`, `pubspec.yaml` uses
-PyYAML's `safe_load`, and the `Gemfile` is read with a line parser that picks up `gem "name"`
-declarations without evaluating any Ruby. A malformed manifest (bad JSON, TOML, or YAML, or a
-document whose top level is not a mapping) is skipped with a note rather than failing the run,
-and fields of the wrong type are dropped instead of raising. TOML is read with the stdlib
+`package.json`, `pyproject.toml`, `go.mod`, `Cargo.toml`, `composer.json`, `pubspec.yaml`,
+`Gemfile`, `requirements.txt`, and `setup.cfg` have parsers. `pyproject.toml` reads `[project]`
+first and falls back to `[tool.poetry]`, so Poetry projects get their name, dependencies, and
+scripts too. `requirements.txt` keeps only project names: option lines and URLs are skipped,
+since they can carry index credentials. `setup.cfg` is read with `configparser` with
+interpolation off, and `attr:`/`file:` directives are dropped rather than passed on as values.
+`setup.py`, `build.gradle`, and `pom.xml` are listed as manifests with no fields, so the model
+knows the build tool without any of them being executed or parsed. JSON manifests use `json`,
+`pubspec.yaml` uses PyYAML's `safe_load`, and the `Gemfile` is read with a line parser that picks
+up `gem "name"` declarations without evaluating any Ruby. Each manifest's `license` field is kept
+when it is a short identifier (`MIT`, `MIT OR Apache-2.0`, `{text = "MIT"}`); a full text or a
+`{file = ...}` reference is dropped. The license file itself (`LICENSE`, `LICENCE`, `COPYING`,
+and the `.txt`/`.md` variants) is identified from the wording of its first few kilobytes and
+reported as the summary's `license` SPDX id, so the license section and badge are not guessed.
+The file is opened without following symlinks and must be a regular file. A malformed manifest
+(bad JSON, TOML, or YAML, or a document whose top level is not a mapping) is skipped with a note
+rather than failing the run, and fields of the wrong type are dropped instead of raising. TOML is read with the stdlib
 `tomllib` on Python 3.11+ and the `tomli` backport on 3.10, which is pinned with an environment
 marker so 3.11+ installs do not pull it in.
 

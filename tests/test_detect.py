@@ -207,3 +207,142 @@ def test_parse_manifests_finds_nested_manifest_by_filename() -> None:
     [m] = parse_manifests({"crates/core/Cargo.toml": '[package]\nname = "core"\n'}, notes)
     assert m.path == "crates/core/Cargo.toml"
     assert m.name == "core"
+
+
+def test_manifest_license_fields() -> None:
+    notes: list[str] = []
+    manifests = parse_manifests(
+        {
+            "a/package.json": '{"name": "a", "license": "MIT"}',
+            "b/package.json": '{"name": "b", "license": {"type": "ISC"}}',
+            "c/composer.json": '{"name": "c/c", "license": ["MIT", "GPL-3.0-or-later"]}',
+            "d/Cargo.toml": '[package]\nname = "d"\nlicense = "MIT OR Apache-2.0"\n',
+            "e/pyproject.toml": '[project]\nname = "e"\nlicense = {text = "BSD-3-Clause"}\n',
+            "f/pyproject.toml": '[project]\nname = "f"\nlicense = {file = "LICENSE"}\n',
+            "g/package.json": '{"name": "g", "license": "' + "x" * 200 + '"}',
+        },
+        notes,
+    )
+    assert [(m.path, m.license) for m in manifests] == [
+        ("a/package.json", "MIT"),
+        ("b/package.json", "ISC"),
+        ("c/composer.json", "MIT OR GPL-3.0-or-later"),
+        ("d/Cargo.toml", "MIT OR Apache-2.0"),
+        ("e/pyproject.toml", "BSD-3-Clause"),
+        ("f/pyproject.toml", None),
+        ("g/package.json", None),
+    ]
+
+
+def test_parse_poetry_pyproject() -> None:
+    notes: list[str] = []
+    content = (
+        "[tool.poetry]\n"
+        'name = "poetic"\n'
+        'version = "1.2.0"\n'
+        'description = "A Poetry project"\n'
+        'license = "Apache-2.0"\n'
+        "[tool.poetry.dependencies]\n"
+        'python = "^3.10"\n'
+        'httpx = "^0.27"\n'
+        "[tool.poetry.group.dev.dependencies]\n"
+        'pytest = "^8"\n'
+        "[tool.poetry.dev-dependencies]\n"
+        'black = "*"\n'
+        "[tool.poetry.scripts]\n"
+        'poetic = "poetic.cli:main"\n'
+        'plugin = { reference = "x", type = "file" }\n'
+    )
+    [m] = parse_manifests({"pyproject.toml": content}, notes)
+    assert (m.name, m.version, m.description, m.license) == (
+        "poetic",
+        "1.2.0",
+        "A Poetry project",
+        "Apache-2.0",
+    )
+    assert m.dependencies == ["httpx", "black", "pytest"]
+    assert m.scripts == {"poetic": "poetic.cli:main"}
+
+
+def test_pep621_fields_take_precedence_over_poetry() -> None:
+    notes: list[str] = []
+    content = (
+        '[project]\nname = "new"\ndependencies = ["click"]\n'
+        '[project.scripts]\nnew = "new:main"\n'
+        '[tool.poetry]\nname = "old"\n'
+        '[tool.poetry.scripts]\nnew = "old:main"\nextra = "new.extra:main"\n'
+        "[tool.poetry.group.test.dependencies]\npytest = '*'\n"
+    )
+    [m] = parse_manifests({"pyproject.toml": content}, notes)
+    assert m.name == "new"
+    assert m.dependencies == ["click", "pytest"]
+    assert m.scripts == {"new": "new:main", "extra": "new.extra:main"}
+
+
+def test_parse_requirements_txt_keeps_names_only() -> None:
+    notes: list[str] = []
+    content = (
+        "# runtime\n"
+        "requests[socks]>=2.31  # http\n"
+        "Django==5.0; python_version >= '3.10'\n"
+        "-r base.txt\n"
+        "--index-url https://user:secret@pypi.example.com/simple\n"
+        "-e git+https://github.com/x/y.git#egg=y\n"
+        "git+https://token@github.com/x/private.git\n"
+        "mylib @ https://example.com/mylib-1.0.tar.gz\n"
+        "requests\n"
+    )
+    [m] = parse_manifests({"requirements.txt": content}, notes)
+    assert m.kind == "requirements.txt"
+    assert m.dependencies == ["requests", "Django", "mylib"]
+    assert "secret" not in repr(m) and "token" not in repr(m)
+
+
+def test_parse_setup_cfg() -> None:
+    notes: list[str] = []
+    content = (
+        "[metadata]\n"
+        "name = cfgpkg\n"
+        "version = attr: cfgpkg.__version__\n"
+        "description = Configured with setup.cfg\n"
+        "license = MIT\n"
+        "[options]\n"
+        "install_requires =\n"
+        "    click>=8\n"
+        "    # a comment\n"
+        "    rich\n"
+        "[options.entry_points]\n"
+        "console_scripts =\n"
+        "    cfgpkg = cfgpkg.cli:main\n"
+        "    cfgpkg-admin = cfgpkg.admin:run\n"
+        "[tool:pytest]\n"
+        "addopts = --cov=%(here)s\n"
+    )
+    [m] = parse_manifests({"setup.cfg": content}, notes)
+    assert (m.name, m.version, m.description, m.license) == (
+        "cfgpkg",
+        None,
+        "Configured with setup.cfg",
+        "MIT",
+    )
+    assert m.dependencies == ["click", "rich"]
+    assert m.scripts == {"cfgpkg": "cfgpkg.cli:main", "cfgpkg-admin": "cfgpkg.admin:run"}
+    assert notes == []
+
+
+def test_parse_setup_cfg_malformed_is_noted() -> None:
+    notes: list[str] = []
+    assert parse_manifests({"setup.cfg": "name = no section header\n"}, notes) == []
+    assert notes == ["skipped malformed manifest: setup.cfg"]
+
+
+def test_unparsed_build_files_are_still_listed() -> None:
+    notes: list[str] = []
+    contents = {"setup.py": "import os; os.system('x')", "app/build.gradle": "", "pom.xml": "<"}
+    manifests = parse_manifests(contents, notes)
+    assert [(m.kind, m.path, m.name) for m in manifests] == [
+        ("build.gradle", "app/build.gradle", None),
+        ("pom.xml", "pom.xml", None),
+        ("setup.py", "setup.py", None),
+    ]
+    assert notes == []
