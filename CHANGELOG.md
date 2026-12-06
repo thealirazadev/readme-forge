@@ -13,6 +13,8 @@
   the README already listed.
 
 ### Fixed
+- The README installed `readme-forge` from PyPI, where it is not published. It now installs
+  from this repository.
 - A `.env` in the working directory is now found when the tool is installed (it was searched
   for relative to the installed package).
 - CircleCI (`.circleci/`) is detected as CI.

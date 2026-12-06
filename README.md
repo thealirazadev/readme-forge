@@ -34,16 +34,11 @@ readme-forge is a command-line tool that scans a code repository, infers what it
 
 ## Install
 
-Recommended (isolated):
+readme-forge is not published to PyPI yet. Install it from this repository (isolated):
 
 ```
-pipx install readme-forge
-```
-
-Or into the current environment:
-
-```
-pip install readme-forge
+uv tool install git+https://github.com/thealirazadev/readme-forge
+# or: pipx install git+https://github.com/thealirazadev/readme-forge
 ```
 
 From source, for development:
