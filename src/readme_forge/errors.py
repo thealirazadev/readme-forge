@@ -83,6 +83,11 @@ def map_anthropic_error(exc: Exception) -> ApiError:
         return ApiRateLimitError("Claude API rate limit reached; try again later")
     if isinstance(exc, (anthropic.APIConnectionError, anthropic.APITimeoutError)):
         return ApiNetworkError("could not reach the Claude API; check your network connection")
+    if isinstance(exc, anthropic.NotFoundError):
+        # Almost always a mistyped model id.
+        return ApiOtherError(
+            "the Claude API does not know that model; check --model or README_FORGE_MODEL"
+        )
     if isinstance(exc, anthropic.APIStatusError):
         return ApiOtherError(f"Claude API request failed (HTTP {exc.status_code})")
     if isinstance(exc, anthropic.APIError):

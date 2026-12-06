@@ -77,6 +77,18 @@ def test_invalid_key_exits_3_with_friendly_message(
     assert "invalid" in result.output.lower()
 
 
+def test_unknown_model_names_where_to_fix_it(
+    runner: CliRunner, fixtures_dir: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-ant-test")
+    response = mock.Mock(status_code=404)
+    error = anthropic.NotFoundError("model: claude-typo", response=response, body=None)
+    with mock.patch("readme_forge.cli.draft_readme", side_effect=error):
+        result = runner.invoke(main, [str(fixtures_dir / "python_repo"), "--dry-run"])
+    assert result.exit_code == 3
+    assert "README_FORGE_MODEL" in " ".join(result.output.split())
+
+
 def test_new_file_writes_without_prompt(
     runner: CliRunner, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

@@ -13,6 +13,8 @@
   the README already listed.
 
 ### Fixed
+- An unknown model id says to check `--model` or `README_FORGE_MODEL` instead of only
+  reporting HTTP 404.
 - The README installed `readme-forge` from PyPI, where it is not published. It now installs
   from this repository.
 - A `.env` in the working directory is now found when the tool is installed (it was searched
