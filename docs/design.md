@@ -14,7 +14,7 @@ readme-forge [OPTIONS] PATH
 
 | Flag | Type | Default | Behavior |
 | --- | --- | --- | --- |
-| `--output PATH` | path | `<PATH>/README.md` | Where to write the generated README. |
+| `--output PATH` | path | `<PATH>/README.md` | Where to write the generated README; a relative path is resolved from the current directory, not from the scanned repository. |
 | `--overwrite` | bool | off | Allow replacing an existing file at the output path (still previews; skips the confirmation prompt for existing files). |
 | `--dry-run` | bool | off | Scan, draft, and preview, but write nothing. Overrides `--overwrite` for writing. |
 | `--model TEXT` | str | resolved default | Claude model id. Precedence: `--model` > `README_FORGE_MODEL` > built-in default. |

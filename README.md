@@ -64,7 +64,8 @@ readme-forge .
 Common options:
 
 ```
-readme-forge /path/to/repo --output README.md
+readme-forge /path/to/repo               # writes /path/to/repo/README.md
+readme-forge . --output docs/README.md   # --output is relative to the current directory
 readme-forge . --dry-run                 # print the draft, write nothing
 readme-forge . --overwrite               # replace an existing README (still previews)
 readme-forge . --model claude-sonnet-5-5
