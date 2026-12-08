@@ -13,6 +13,8 @@
   the README already listed.
 
 ### Fixed
+- `--verbose` prints the scan notes (skipped secret, large, ignored-by-symlink and malformed
+  files) as `--help` and the README promised; they were collected but never shown.
 - A manifest nested thousands of levels deep is skipped with a note like any malformed
   manifest, instead of ending the whole run with "unexpected error: maximum recursion depth".
 - Makefile targets are read one line at a time: a directive such as `export FOO` was taken as

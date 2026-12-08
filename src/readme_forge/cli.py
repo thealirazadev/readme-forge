@@ -10,6 +10,7 @@ from pathlib import Path
 import anthropic
 import click
 from dotenv import find_dotenv, load_dotenv
+from rich.markup import escape
 
 from readme_forge import __version__
 from readme_forge.api import Draft, draft_readme
@@ -49,7 +50,8 @@ def _exit_with_error(err_console, message: str, exit_code: int, verbose: bool) -
     sys.exit(exit_code)
 
 
-def _build_summary(console, path: str, quiet: bool) -> RepoSummary:
+def _build_summary(console, path: str, quiet: bool) -> tuple[RepoSummary, list[str]]:
+    """Scan and summarize PATH; also return every scan note, before the size cap trims any."""
     target = Path(path)
     if not target.is_dir():
         raise NotARepoError(f"path is not a directory: {path}")
@@ -60,7 +62,8 @@ def _build_summary(console, path: str, quiet: bool) -> RepoSummary:
         languages = detect_languages(scan_result.files)
     with progress_step(console, quiet, "Parsing manifests..."):
         manifests = parse_manifests(scan_result.manifest_contents, scan_result.notes)
-    return build_summary(target, scan_result.files, languages, manifests, scan_result.notes)
+    summary = build_summary(target, scan_result.files, languages, manifests, scan_result.notes)
+    return summary, list(scan_result.notes)
 
 
 def _get_api_key() -> str:
@@ -201,7 +204,7 @@ def _run(
     summary_json: bool,
 ) -> None:
     try:
-        summary = _build_summary(console, path, quiet)
+        summary, scan_notes = _build_summary(console, path, quiet)
     except ReadmeForgeError as exc:
         _exit_with_error(err_console, exc.message, exc.exit_code, verbose)
 
@@ -223,7 +226,11 @@ def _run(
     if verbose:
         console.print(f"Resolved model: {resolved_model}")
         console.print(f"Resolved sections: {', '.join(resolved_sections)}")
-        console.print(f"Output path: {output_path}")
+        console.print(f"Output path: {escape(str(output_path))}")
+        console.print(f"Scan notes: {len(scan_notes) or 'none'}")
+        for note in scan_notes:
+            # Notes name repository paths, which may hold rich markup such as "[red]".
+            console.print(f"  {escape(note)}", soft_wrap=True)
 
     try:
         api_key = _get_api_key()

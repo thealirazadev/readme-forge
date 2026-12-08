@@ -179,6 +179,24 @@ def test_verbose_shows_request_id_and_token_usage(
     assert "API request: id req_9, model m-1, tokens in 812 / out 304" in result.output
 
 
+def test_verbose_shows_scan_notes(
+    runner: CliRunner, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # --help, the README and design.md all promise scan decisions under --verbose, but the
+    # notes the scan collected were never printed.
+    (tmp_path / "main.py").write_text("print(1)\n")
+    (tmp_path / ".env").write_text("TOKEN=x\n")
+    (tmp_path / "package.json").write_text("{not json")
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-ant-test")
+    with mock.patch("readme_forge.cli.draft_readme", return_value=Draft("# S\n")):
+        verbose = runner.invoke(main, [str(tmp_path), "--dry-run", "--verbose"])
+        default = runner.invoke(main, [str(tmp_path), "--dry-run"])
+    assert verbose.exit_code == 0
+    assert "skipped secret file: .env" in verbose.output
+    assert "skipped malformed manifest: package.json" in verbose.output
+    assert "skipped secret file" not in default.output
+
+
 def test_default_output_omits_request_detail(
     runner: CliRunner, fixtures_dir: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
