@@ -96,6 +96,7 @@ def test_summary_redacts_manifest_values_and_notes_it(tmp_path: Path) -> None:
     )
     (tmp_path / "pyproject.toml").write_text(
         '[project]\nname = "py"\n'
+        'description = "Pull with GH_TOKEN=ghs_' + "c" * 36 + '"\n'
         'dependencies = ["lib @ git+https://bot:ghs_' + "b" * 36 + '@github.com/o/lib"]\n'
     )
     scan = scan_repo(tmp_path)
@@ -107,6 +108,7 @@ def test_summary_redacts_manifest_values_and_notes_it(tmp_path: Path) -> None:
     assert "hunter2" not in payload
     assert "a" * 36 not in payload
     assert "b" * 36 not in payload
+    assert "c" * 36 not in payload
     assert summary.scripts["deploy"] == "NPM_TOKEN=REDACTED npm publish"
     assert summary.scripts["test"] == "jest"
     assert "redacted credential-like values in package.json" in summary.notes

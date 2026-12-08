@@ -81,6 +81,23 @@ def test_parse_pyproject_toml_malformed_is_noted_not_raised() -> None:
     assert any("malformed manifest" in n for n in notes)
 
 
+def test_parse_pyproject_keeps_only_dependency_names() -> None:
+    notes: list[str] = []
+    content = (
+        '[project]\nname = "pinned"\n'
+        "dependencies = [\n"
+        '  "click==8.4.2",\n'
+        "  \"tomli==2.4.1; python_version < '3.11'\",\n"
+        '  "private-lib @ git+https://bot:secret@example.com/lib.git",\n'
+        '  "rich[jupyter]>=13",\n'
+        '  "",\n'
+        "]\n"
+        "[tool.poetry.dependencies]\nclick = '*'\nhttpx = '*'\n"
+    )
+    manifests = parse_manifests({"pyproject.toml": content}, notes)
+    assert manifests[0].dependencies == ["click", "tomli", "private-lib", "rich", "httpx"]
+
+
 def test_parse_go_mod_valid() -> None:
     notes: list[str] = []
     content = "module example.com/foo\n\nrequire (\n\tgithub.com/x/y v1.0.0\n)\n"

@@ -13,6 +13,9 @@
   the README already listed.
 
 ### Fixed
+- `pyproject.toml` `[project]` dependencies are reported by name, like every other manifest,
+  instead of as full requirement strings with pins, markers, and direct URLs.
+- A comment in `go.mod` is no longer read as a dependency or as part of the module name.
 - An unknown model id says to check `--model` or `README_FORGE_MODEL` instead of only
   reporting HTTP 404.
 - The README installed `readme-forge` from PyPI, where it is not published. It now installs

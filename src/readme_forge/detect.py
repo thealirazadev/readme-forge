@@ -167,8 +167,17 @@ def _parse_pyproject_toml(path: str, content: str, notes: list[str]) -> Manifest
     # from [project] first and fall back to [tool.poetry].
     poetry = _table(_table(data.get("tool")).get("poetry"))
 
+    # [project] dependencies are full requirement strings ("click==8.4.2; python_version <
+    # '3.11'", "lib @ git+https://..."); only the project name is kept, as for every other
+    # manifest, so a pin or a direct URL never reaches the summary and Poetry duplicates match.
     raw_deps = project.get("dependencies")
-    deps = [d for d in raw_deps if isinstance(d, str)] if isinstance(raw_deps, list) else []
+    deps: list[str] = []
+    for requirement in raw_deps if isinstance(raw_deps, list) else []:
+        match = (
+            _REQUIREMENT_NAME.match(requirement.strip()) if isinstance(requirement, str) else None
+        )
+        if match and match.group(1) not in deps:
+            deps.append(match.group(1))
     groups = _table(poetry.get("group"))
     poetry_deps = _dependency_names(
         poetry.get("dependencies"),
