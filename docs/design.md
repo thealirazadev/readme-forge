@@ -15,7 +15,7 @@ readme-forge [OPTIONS] PATH
 | Flag | Type | Default | Behavior |
 | --- | --- | --- | --- |
 | `--output PATH` | path | `<PATH>/README.md` | Where to write the generated README; a relative path is resolved from the current directory, not from the scanned repository. |
-| `--overwrite` | bool | off | Allow replacing an existing file at the output path (still previews; skips the confirmation prompt for existing files). |
+| `--overwrite` | bool | off | Write without asking: replaces an existing file at the output path and skips the new-file prompt (still previews). |
 | `--dry-run` | bool | off | Scan, draft, and preview, but write nothing. Overrides `--overwrite` for writing. |
 | `--model TEXT` | str | resolved default | Claude model id. Precedence: `--model` > `README_FORGE_MODEL` > built-in default. |
 | `--sections TEXT` | str (csv) | default set | Comma-separated section list to include, e.g. `overview,install,usage,license`. |
@@ -64,12 +64,13 @@ Decision table:
 
 | Output exists? | `--overwrite`? | `--dry-run`? | Action |
 | --- | --- | --- | --- |
-| no | any | no | Write directly after preview (no prompt needed for a new file; optional "Write to X? [Y/n]"). |
+| no | no | no | In a terminal, prompt: `Write README.md? [Y/n]`. Default Yes. Declining writes nothing, exit 0. When stdin is not a TTY (scripts, CI), write after preview without a prompt. |
+| no | yes | no | Write after preview, no prompt. |
 | yes | no | no | Prompt: `README.md already exists. Overwrite? [y/N]`. Default No. Declining writes nothing, exit 0. |
 | yes | yes | no | Write after preview, no prompt. |
 | any | any | yes | Never write. Print "Dry run: nothing written." Exit 0. |
 
-- The confirmation prompt defaults to No for existing files (capital N).
+- The confirmation prompt defaults to No for existing files (capital N) and to Yes for a new file (capital Y), since a new file replaces nothing.
 - When stdin is not a TTY and a confirmation would be required, do not hang: treat as declined and print a message telling the user to pass `--overwrite`. Exit 4.
 
 ## Exit codes

@@ -89,9 +89,11 @@ def test_unknown_model_names_where_to_fix_it(
     assert "README_FORGE_MODEL" in " ".join(result.output.split())
 
 
-def test_new_file_writes_without_prompt(
+def test_new_file_in_a_script_writes_without_prompt(
     runner: CliRunner, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    # stdin is not a terminal under CliRunner, as in a script or CI job: nobody can answer,
+    # and a new file replaces nothing, so it is written as before.
     monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-ant-test")
     (tmp_path / "app.py").write_text("print('hi')\n")
     with mock.patch("readme_forge.cli.draft_readme", return_value=Draft("# New\n")):
@@ -255,3 +257,58 @@ def test_api_key_is_read_from_dotenv_in_working_directory(
     finally:
         # load_dotenv writes os.environ directly, outside monkeypatch's bookkeeping.
         os.environ.pop("ANTHROPIC_API_KEY", None)
+
+
+def _repo(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-ant-test")
+    (tmp_path / "app.py").write_text("print('hi')\n")
+
+
+def test_new_file_in_a_terminal_asks_and_declining_writes_nothing(
+    runner: CliRunner, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _repo(tmp_path, monkeypatch)
+    monkeypatch.setattr("readme_forge.cli._stdin_is_tty", lambda: True)
+    with mock.patch("readme_forge.cli.draft_readme", return_value=Draft("# New\n")):
+        result = runner.invoke(main, [str(tmp_path)], input="n\n")
+    assert result.exit_code == 0
+    assert "Write" in result.output and "[Y/n]" in result.output
+    assert "nothing written" in result.output
+    assert not (tmp_path / "README.md").exists()
+
+
+def test_new_file_in_a_terminal_writes_on_enter(
+    runner: CliRunner, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _repo(tmp_path, monkeypatch)
+    monkeypatch.setattr("readme_forge.cli._stdin_is_tty", lambda: True)
+    with mock.patch("readme_forge.cli.draft_readme", return_value=Draft("# New\n")):
+        result = runner.invoke(main, [str(tmp_path)], input="\n")
+    assert result.exit_code == 0
+    assert "[Y/n]" in result.output
+    assert (tmp_path / "README.md").read_text() == "# New\n"
+
+
+def test_overwrite_flag_skips_the_new_file_prompt_too(
+    runner: CliRunner, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _repo(tmp_path, monkeypatch)
+    monkeypatch.setattr("readme_forge.cli._stdin_is_tty", lambda: True)
+    with mock.patch("readme_forge.cli.draft_readme", return_value=Draft("# New\n")):
+        result = runner.invoke(main, [str(tmp_path), "--overwrite"])
+    assert result.exit_code == 0
+    assert "[Y/n]" not in result.output
+    assert (tmp_path / "README.md").read_text() == "# New\n"
+
+
+def test_existing_file_in_a_terminal_still_asks_to_overwrite(
+    runner: CliRunner, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _repo(tmp_path, monkeypatch)
+    (tmp_path / "README.md").write_text("old content\n")
+    monkeypatch.setattr("readme_forge.cli._stdin_is_tty", lambda: True)
+    with mock.patch("readme_forge.cli.draft_readme", return_value=Draft("# New\n")):
+        result = runner.invoke(main, [str(tmp_path)], input="\n")
+    assert result.exit_code == 0
+    assert "Overwrite? [y/N]" in result.output
+    assert (tmp_path / "README.md").read_text() == "old content\n"

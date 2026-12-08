@@ -73,6 +73,9 @@ class WriteAction(Enum):
     """What the CLI should do after preview, per the design.md decision table."""
 
     WRITE = "write"
+    # A new file: ask "Write X? [Y/n]" in a terminal; write directly when nobody can answer.
+    CONFIRM = "confirm"
+    # An existing file without --overwrite: ask "Overwrite? [y/N]".
     PROMPT = "prompt"
     SKIP = "skip"
 
@@ -81,9 +84,14 @@ def decide_write_action(exists: bool, overwrite: bool, dry_run: bool) -> WriteAc
     """Decide the write action for the current flags and target-file state."""
     if dry_run:
         return WriteAction.SKIP
-    if exists and not overwrite:
-        return WriteAction.PROMPT
-    return WriteAction.WRITE
+    if overwrite:
+        return WriteAction.WRITE
+    return WriteAction.PROMPT if exists else WriteAction.CONFIRM
+
+
+def confirm_new_file(target_path: str) -> bool:
+    """Ask before creating a new file. Defaults to yes: nothing is replaced."""
+    return click.confirm(f"Write {target_path}?", default=True)
 
 
 def confirm_overwrite(target_path: str, interactive: bool) -> bool:

@@ -1,6 +1,6 @@
 # readme-forge
 
-readme-forge is a command-line tool that scans a code repository, infers what it is (languages, package/manifest files, scripts, entry points, and structure), and drafts a `README.md` with standard sections using the Anthropic Claude API. You review a colored preview and confirm before anything is written to disk, so the tool never surprises you by overwriting your work.
+readme-forge is a command-line tool that scans a code repository, infers what it is (languages, package/manifest files, scripts, entry points, and structure), and drafts a `README.md` with standard sections using the Anthropic Claude API. You review a colored preview and confirm before anything is written to disk, so the tool never surprises you by overwriting your work. In a script (stdin not a terminal) nobody can confirm: a new README is written after the preview, and an existing one is only replaced with `--overwrite`.
 
 ## Features
 
@@ -67,7 +67,7 @@ Common options:
 readme-forge /path/to/repo               # writes /path/to/repo/README.md
 readme-forge . --output docs/README.md   # --output is relative to the current directory
 readme-forge . --dry-run                 # print the draft, write nothing
-readme-forge . --overwrite               # replace an existing README (still previews)
+readme-forge . --overwrite               # write without asking, replacing an existing README (still previews)
 readme-forge . --model claude-sonnet-5-5
 readme-forge . --sections "overview,install,usage,license"
 readme-forge . --quiet                   # minimal output

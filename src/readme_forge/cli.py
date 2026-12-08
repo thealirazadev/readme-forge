@@ -29,6 +29,7 @@ from readme_forge.grounding import check_draft
 from readme_forge.logging_setup import configure_logging
 from readme_forge.renderer import (
     WriteAction,
+    confirm_new_file,
     confirm_overwrite,
     decide_write_action,
     make_console,
@@ -121,7 +122,7 @@ Examples:
 @click.option(
     "--overwrite",
     is_flag=True,
-    help="Replace an existing README at the output path without prompting.",
+    help="Write without prompting, replacing an existing README at the output path.",
 )
 @click.option(
     "--output",
@@ -256,8 +257,13 @@ def _run(
         if action is WriteAction.SKIP:
             click.echo("Dry run: nothing written.")
             sys.exit(0)
+        if action is WriteAction.CONFIRM and _stdin_is_tty():
+            # A script cannot answer; it keeps getting the new file written, as before.
+            if not confirm_new_file(str(output_path)):
+                click.echo("Not writing; nothing written.")
+                sys.exit(0)
         if action is WriteAction.PROMPT:
-            if not sys.stdin.isatty():
+            if not _stdin_is_tty():
                 raise OverwriteRefused(
                     f"{output_path} already exists; pass --overwrite to replace it"
                 )
@@ -273,6 +279,11 @@ def _run(
 
     click.echo(f"OK: wrote {output_path}")
     sys.exit(0)
+
+
+def _stdin_is_tty() -> bool:
+    """Whether someone can answer a prompt (false in scripts, CI, and piped input)."""
+    return sys.stdin.isatty()
 
 
 if __name__ == "__main__":

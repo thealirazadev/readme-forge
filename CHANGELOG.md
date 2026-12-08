@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+### Changed
+- A new README is no longer written without asking in a terminal: after the preview,
+  `Write README.md? [Y/n]` asks first (Enter writes it), as the README always said.
+  Scripts and CI (stdin not a terminal) still get the new file written without a prompt, and
+  `--overwrite` now skips this prompt too.
+
 ### Added
 - Exit codes and error formatting, plus complete help text and usage examples.
 - `--quiet` and `--verbose` output levels, and color is disabled by `NO_COLOR` and when output is

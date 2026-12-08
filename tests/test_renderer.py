@@ -9,6 +9,7 @@ from rich.console import Console
 
 from readme_forge.renderer import (
     WriteAction,
+    confirm_new_file,
     confirm_overwrite,
     decide_write_action,
     make_console,
@@ -91,9 +92,19 @@ def test_decide_write_action_dry_run_always_skips() -> None:
     assert decide_write_action(exists=True, overwrite=True, dry_run=True) is WriteAction.SKIP
 
 
-def test_decide_write_action_new_file_writes_directly() -> None:
-    assert decide_write_action(exists=False, overwrite=False, dry_run=False) is WriteAction.WRITE
+def test_decide_write_action_new_file_asks_unless_overwrite() -> None:
+    # A new file used to be written straight after the preview, although the README promises a
+    # confirmation before anything is written. It now asks (in a terminal; see the CLI).
+    assert decide_write_action(exists=False, overwrite=False, dry_run=False) is WriteAction.CONFIRM
     assert decide_write_action(exists=False, overwrite=True, dry_run=False) is WriteAction.WRITE
+
+
+def test_confirm_new_file_defaults_to_yes() -> None:
+    with mock.patch("readme_forge.renderer.click.confirm", return_value=True) as confirm:
+        assert confirm_new_file("README.md") is True
+    args, kwargs = confirm.call_args
+    assert args[0] == "Write README.md?"
+    assert kwargs["default"] is True
 
 
 def test_decide_write_action_existing_file_without_overwrite_prompts() -> None:
