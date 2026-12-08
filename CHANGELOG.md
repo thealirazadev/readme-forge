@@ -13,6 +13,9 @@
   the README already listed.
 
 ### Fixed
+- The summary size cap no longer re-serializes the summary once per dropped item: a
+  repository with 4,000 skipped large files took about 6 s to summarize (about 20 s with 4,000
+  dependencies as well), and now takes well under a second with the same result.
 - `pyproject.toml` `[project]` dependencies are reported by name, like every other manifest,
   instead of as full requirement strings with pins, markers, and direct URLs.
 - A comment in `go.mod` is no longer read as a dependency or as part of the module name.

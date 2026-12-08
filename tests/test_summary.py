@@ -161,3 +161,87 @@ def test_script_names_and_dependency_strings_are_truncated(tmp_path: Path) -> No
 
     assert all(len(key) == MAX_STRING_LEN for key in manifest.scripts)
     assert len(manifest.dependencies[0]) == MAX_STRING_LEN
+
+
+def _one_at_a_time(summary) -> None:
+    """The original trim loop: drop one item per serialization, in the documented order."""
+    while len(summary.to_json().encode("utf-8")) > MAX_SUMMARY_BYTES:
+        if summary.notes:
+            summary.notes.pop()
+        elif summary.top_level:
+            summary.top_level.pop()
+        elif summary.entry_points:
+            summary.entry_points.pop()
+        elif summary.scripts:
+            summary.scripts.pop(next(iter(summary.scripts)))
+        elif len(summary.manifests) > 1:
+            summary.manifests.pop()
+        elif summary.manifests and summary.manifests[0].scripts:
+            summary.manifests[0].scripts.popitem()
+        elif summary.manifests and summary.manifests[0].dependencies:
+            summary.manifests[0].dependencies.pop()
+        elif summary.languages:
+            summary.languages.pop()
+        else:
+            break
+
+
+def _oversized_inputs(count: int):
+    from readme_forge.detect import LanguageStat, Manifest
+    from readme_forge.scanner import ScannedFile
+
+    files = [ScannedFile(f"pkg{i % 60}/main.py", ".py", 10) for i in range(count)]
+    languages = [LanguageStat(name=f"Lang{i}", file_count=1, weight=0.1) for i in range(40)]
+    manifests = [
+        Manifest(
+            kind="package.json",
+            path=f"pkg{i}/package.json",
+            scripts={f"s{j}": f"run {j} " + "y" * 80 for j in range(20)},
+            dependencies=[f"dep-{i}-{j}" for j in range(count)],
+        )
+        for i in range(3)
+    ]
+    notes = [f"skipped large file (900000 bytes): assets/photo_{i:06d}.png" for i in range(count)]
+    return files, languages, manifests, notes
+
+
+def test_size_cap_trims_like_the_one_at_a_time_loop(tmp_path: Path) -> None:
+    from readme_forge import summary as summary_module
+
+    for count in (0, 50, 400):
+        files, languages, manifests, notes = _oversized_inputs(count)
+        trimmed = build_summary(tmp_path, files, languages, manifests, notes)
+
+        files, languages, manifests, notes = _oversized_inputs(count)
+        original_cap = summary_module._enforce_size_cap
+        summary_module._enforce_size_cap = _one_at_a_time
+        try:
+            expected = build_summary(tmp_path, files, languages, manifests, notes)
+        finally:
+            summary_module._enforce_size_cap = original_cap
+
+        assert trimmed.to_dict() == expected.to_dict(), count
+        assert len(trimmed.to_json().encode("utf-8")) <= MAX_SUMMARY_BYTES
+
+
+def test_size_cap_does_not_reserialize_once_per_dropped_item(tmp_path: Path, monkeypatch) -> None:
+    # A repository with thousands of skipped assets produced thousands of notes, and the cap
+    # serialized the whole summary again after each one it dropped: 4,000 notes took about
+    # 6 s, and 4,000 notes with 4,000 dependencies about 20 s, before any API call.
+    from readme_forge.summary import RepoSummary
+
+    calls = 0
+    real_to_json = RepoSummary.to_json
+
+    def counting_to_json(self):
+        nonlocal calls
+        calls += 1
+        return real_to_json(self)
+
+    monkeypatch.setattr(RepoSummary, "to_json", counting_to_json)
+    files, languages, manifests, notes = _oversized_inputs(5000)
+
+    summary = build_summary(tmp_path, files, languages, manifests, notes)
+
+    assert len(real_to_json(summary).encode("utf-8")) <= MAX_SUMMARY_BYTES
+    assert calls < 300, calls

@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import os
 import subprocess
+from collections.abc import Callable
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 
@@ -224,24 +225,67 @@ def build_summary(
     return summary
 
 
-def _enforce_size_cap(summary: RepoSummary) -> None:
-    """Trim least-essential fields until the serialized summary fits MAX_SUMMARY_BYTES."""
-    while len(summary.to_json().encode("utf-8")) > MAX_SUMMARY_BYTES:
-        if summary.notes:
-            summary.notes.pop()
-        elif summary.top_level:
-            summary.top_level.pop()
-        elif summary.entry_points:
-            summary.entry_points.pop()
-        elif summary.scripts:
-            summary.scripts.pop(next(iter(summary.scripts)))
-        elif len(summary.manifests) > 1:
-            summary.manifests.pop()
-        elif summary.manifests and summary.manifests[0].scripts:
-            summary.manifests[0].scripts.popitem()
-        elif summary.manifests and summary.manifests[0].dependencies:
-            summary.manifests[0].dependencies.pop()
-        elif summary.languages:
-            summary.languages.pop()
+def _fits(summary: RepoSummary) -> bool:
+    return len(summary.to_json().encode("utf-8")) <= MAX_SUMMARY_BYTES
+
+
+def _shrink(
+    summary: RepoSummary, count: int, keep: Callable[[int], None], minimum: int = 0
+) -> bool:
+    """Keep the most items of one field that fit, searching instead of dropping one at a time.
+
+    ``keep(k)`` sets the field to ``k`` of its ``count`` original items, choosing the same
+    items the one-at-a-time trim would have left. The serialized size only grows with ``k``,
+    so the largest ``k`` that fits is found by bisection: a few dozen serializations however
+    long the field, where dropping one item per serialization was quadratic and took seconds
+    on a repository with thousands of skipped files. Returns whether the summary now fits;
+    when no ``k`` does, the field is left at ``minimum`` for the next field to continue.
+    """
+    if _fits(summary):
+        return True
+    low, high, best = minimum, count - 1, None
+    while low <= high:
+        middle = (low + high) // 2
+        keep(middle)
+        if _fits(summary):
+            best, low = middle, middle + 1
         else:
-            break
+            high = middle - 1
+    keep(minimum if best is None else best)
+    return best is not None
+
+
+def _enforce_size_cap(summary: RepoSummary) -> None:
+    """Trim least-essential fields until the serialized summary fits MAX_SUMMARY_BYTES.
+
+    Fields are trimmed in this order, each only once the one before it is exhausted: notes,
+    top-level names, entry points, merged scripts (oldest first), every manifest but the
+    first, that manifest's scripts, its dependencies, and finally languages.
+    """
+
+    def prefix(owner: object, name: str) -> tuple[int, Callable[[int], None]]:
+        items = list(getattr(owner, name))
+        return len(items), lambda k: setattr(owner, name, items[:k])
+
+    def dict_slice(owner: object, name: str, from_end: bool) -> tuple[int, Callable[[int], None]]:
+        items = list(getattr(owner, name).items())
+
+        def keep(k: int) -> None:
+            setattr(owner, name, dict(items[len(items) - k :] if from_end else items[:k]))
+
+        return len(items), keep
+
+    for name in ("notes", "top_level", "entry_points"):
+        if _shrink(summary, *prefix(summary, name)):
+            return
+    if _shrink(summary, *dict_slice(summary, "scripts", from_end=True)):
+        return
+    if summary.manifests:
+        if _shrink(summary, *prefix(summary, "manifests"), minimum=1):
+            return
+        first = summary.manifests[0]
+        if _shrink(summary, *dict_slice(first, "scripts", from_end=False)):
+            return
+        if _shrink(summary, *prefix(first, "dependencies")):
+            return
+    _shrink(summary, *prefix(summary, "languages"))
