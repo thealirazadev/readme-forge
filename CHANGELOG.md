@@ -13,6 +13,8 @@
   the README already listed.
 
 ### Fixed
+- A manifest nested thousands of levels deep is skipped with a note like any malformed
+  manifest, instead of ending the whole run with "unexpected error: maximum recursion depth".
 - Makefile targets are read one line at a time: a directive such as `export FOO` was taken as
   targets `export` and `FOO`, and a Makefile with many colon-less lines or a long run of
   spaces made the draft check take minutes.

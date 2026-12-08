@@ -386,3 +386,23 @@ def test_unparsed_build_files_are_still_listed() -> None:
         ("setup.py", "setup.py", None),
     ]
     assert notes == []
+
+
+def test_a_manifest_nested_too_deeply_to_parse_is_skipped_not_fatal() -> None:
+    # The parsers recurse per nesting level, so a manifest from the repository nested a few
+    # thousand levels deep raised RecursionError, which no parser caught: the whole run ended
+    # with "unexpected error" instead of skipping that one file like any malformed manifest.
+    notes: list[str] = []
+    contents = {
+        "a/package.json": "[" * 100_000 + "]" * 100_000,
+        "b/composer.json": '{"a":' * 50_000 + "1" + "}" * 50_000,
+        "c/pubspec.yaml": "a: " + "[" * 20_000 + "]" * 20_000 + "\n",
+        "d/pyproject.toml": "a = " + "[" * 20_000 + "]" * 20_000 + "\n",
+        "e/Cargo.toml": '[package]\nname = "fine"\n',
+    }
+
+    manifests = parse_manifests(contents, notes)
+
+    assert [m.path for m in manifests] == ["e/Cargo.toml"]
+    for path in ("a/package.json", "b/composer.json", "c/pubspec.yaml", "d/pyproject.toml"):
+        assert f"skipped malformed manifest: {path}" in notes

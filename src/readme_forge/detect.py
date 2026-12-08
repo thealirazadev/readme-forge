@@ -417,7 +417,13 @@ def parse_manifests(manifest_contents: dict[str, str], notes: list[str]) -> list
         parser = _PARSERS.get(filename)
         if parser is None:
             continue
-        manifest = parser(path, content, notes)
+        try:
+            manifest = parser(path, content, notes)
+        except RecursionError:
+            # json, tomllib and yaml all recurse per nesting level, so a manifest nested a few
+            # thousand levels deep cannot be parsed; it is malformed for our purposes.
+            notes.append(f"skipped malformed manifest: {path}")
+            continue
         if manifest is not None:
             manifests.append(manifest)
     manifests.sort(key=lambda m: m.path)
