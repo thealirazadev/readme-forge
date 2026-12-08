@@ -154,6 +154,13 @@ value given after a space is masked only when it looks like a token (eight or mo
 mixing letters and digits). Redaction runs before truncation so a token cut at the length limit
 is still recognized, and the summary gains a note naming each manifest that had a value masked.
 
+A later review found common shapes that still passed: `curl -u user:password`, `MYSQL_PWD=`,
+`mysql -ppassword`, `docker login -p password`, a secret header such as `-H 'X-Api-Key: ...'`,
+Slack and Discord webhook URLs (the URL is the credential), and SendGrid keys. They are masked
+now. `-u` and `-p` mean a user, a port or a project name in most other tools, so those two are
+matched only after the command that makes them a password (`-p` case-sensitively, since
+`mysql -P` is the port), and header-shaped text counts only inside `-H`/`--header`.
+
 Each manifest's own scripts are capped at the same 30 entries as the merged map, script names
 and dependency strings are truncated like every other string, and the size cap can trim the last
 remaining manifest's scripts and dependencies. Before this, one `package.json` with a thousand

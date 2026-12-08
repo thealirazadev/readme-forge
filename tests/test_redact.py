@@ -47,6 +47,36 @@ from readme_forge.summary import build_summary
             'echo "-----BEGIN RSA PRIVATE KEY-----\nMIIB\n-----END RSA PRIVATE KEY-----"',
             'echo "REDACTED"',
         ),
+        # Shapes that used to pass through to the prompt unchanged.
+        (
+            "curl -u admin:hunter2pass https://api.example.com/deploy",
+            "curl -u admin:REDACTED https://api.example.com/deploy",
+        ),
+        ("curl --user deploy:S3cr3tPass99 https://x", "curl --user deploy:REDACTED https://x"),
+        ("curl --user=deploy:S3cr3tPass99 https://x", "curl --user=deploy:REDACTED https://x"),
+        ("MYSQL_PWD=rootpass123 mysql -u root", "MYSQL_PWD=REDACTED mysql -u root"),
+        (
+            "docker login -p Hunter2Hunter2 registry.example.com",
+            "docker login -p REDACTED registry.example.com",
+        ),
+        (
+            "curl -H 'X-Api-Key: 0123456789abcdef0123' https://x",
+            "curl -H 'X-Api-Key: REDACTED' https://x",
+        ),
+        (
+            'curl --header "X-Auth-Token: abc123def456" https://x',
+            'curl --header "X-Auth-Token: REDACTED" https://x',
+        ),
+        (
+            "curl -d @m.json https://hooks.slack.com/services/T0123ABCD/B0456EFGH/abcdefghijklmn",
+            "curl -d @m.json https://hooks.slack.com/services/REDACTED",
+        ),
+        (
+            "curl https://discord.com/api/webhooks/123456789012345678/AbCdEfGh0123456789",
+            "curl https://discord.com/api/webhooks/REDACTED",
+        ),
+        ("SG." + "a" * 22 + "." + "b" * 43, REDACTED),
+        ("mysql -u root -proot123 db", "mysql -u root -pREDACTED db"),
     ],
 )
 def test_redact_masks_credentials(value: str, expected: str) -> None:
@@ -70,6 +100,14 @@ def test_redact_masks_credentials(value: str, expected: str) -> None:
         "jest --passWithNoTests",
         "webpack --mode production",
         "https://registry.npmjs.org/",
+        "curl -u $USER:$TOKEN https://x",
+        "mysql -u root -p mydb",
+        "mysql -h db -P3306 -u root mydb",
+        "docker run -u 1000:1000 -p 8080:80 img",
+        "ssh -p 2222 host",
+        "curl -H 'Accept: application/json' https://x",
+        "curl -H 'X-Api-Key: $API_KEY' https://x",
+        "https://hooks.slack.com/services/",
     ],
 )
 def test_redact_leaves_ordinary_values_alone(value: str) -> None:

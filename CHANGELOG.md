@@ -13,6 +13,9 @@
   the README already listed.
 
 ### Fixed
+- Credentials in `curl -u user:password`, `MYSQL_PWD=`, `mysql -ppassword`, `docker login -p`,
+  secret headers such as `-H 'X-Api-Key: ...'`, Slack and Discord webhook URLs, and SendGrid keys
+  are now redacted before the summary is sent to the API.
 - The summary size cap no longer re-serializes the summary once per dropped item: a
   repository with 4,000 skipped large files took about 6 s to summarize (about 20 s with 4,000
   dependencies as well), and now takes well under a second with the same result.

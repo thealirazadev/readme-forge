@@ -27,6 +27,7 @@ _TOKEN_PATTERNS = (
     r"pypi-[A-Za-z0-9_-]{50,}",  # PyPI
     r"(?:sk|rk)_(?:live|test)_[0-9A-Za-z]{16,}",  # Stripe
     r"eyJ[A-Za-z0-9_-]{8,}\.eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}",  # JWT
+    r"SG\.[A-Za-z0-9_-]{22}\.[A-Za-z0-9_-]{43}",  # SendGrid
 )
 _TOKEN = re.compile(r"\b(?:" + "|".join(_TOKEN_PATTERNS) + r")")
 
@@ -44,8 +45,35 @@ _AUTH_HEADER = re.compile(
 )
 
 _SECRET_NAME = (
-    r"[A-Za-z0-9_.-]*(?:token|secret|passw(?:or)?d|api[_-]?key|access[_-]?key|private[_-]?key"
-    r"|credentials?)[A-Za-z0-9_.-]*"
+    r"[A-Za-z0-9_.-]*(?:token|secret|passw(?:or)?d|pwd|api[_-]?key|access[_-]?key"
+    r"|private[_-]?key|credentials?)[A-Za-z0-9_.-]*"
+)
+
+# Webhook URLs are themselves the credential: anyone holding one can post to the channel.
+_WEBHOOK_URL = re.compile(
+    r"(?P<prefix>https://(?:hooks\.slack\.com/(?:services|workflows|triggers)/"
+    r"|(?:ptb\.|canary\.)?discord(?:app)?\.com/api/webhooks/))(?P<value>[A-Za-z0-9/_-]+)",
+    re.I,
+)
+
+# X-Api-Key: value inside curl -H/--header. Header-shaped text elsewhere is left alone, so prose
+# such as "Password: reset flows" is not touched.
+_SECRET_HEADER = re.compile(
+    r"(?P<prefix>(?<![A-Za-z0-9_-])(?:-H|--header)(?:\s+|=)?['\"]?" + _SECRET_NAME + r"\s*:\s*)"
+    r"(?P<value>[^\s'\"]+)",
+    re.I,
+)
+
+# Options whose meaning depends on the command: curl -u/--user user:password, docker or podman
+# login -p password, and mysql -ppassword (attached; a bare -p prompts instead). Elsewhere -u is
+# a user or user:group and -p a port or project name, so they are matched only after the
+# command that gives them that meaning.
+_COMMAND_PASSWORD = re.compile(
+    r"(?P<prefix>\bcurl\b[^;&|\n]*?\s(?:-u|--user)(?:\s+|=)['\"]?[^\s:'\"]+:)"
+    r"(?P<value>[^\s'\"]+)"
+    r"|(?P<login>\b(?:docker|podman)\s+login\b[^;&|\n]*?\s(?-i:-p)\s+['\"]?)(?P<lvalue>[^\s'\"]+)"
+    r"|(?P<mysql>\b(?:mysql|mysqldump|mysqladmin|mariadb)\b[^;&|\n]*?\s(?-i:-p))(?P<mvalue>[^\s'\"]+)",
+    re.I,
 )
 
 # NAME=value (NPM_TOKEN=abc, password=hunter2) where NAME looks like a secret. "==" is skipped so
@@ -109,11 +137,25 @@ def _mask_flag(match: re.Match[str]) -> str:
     return _mask_value(match)
 
 
+def _mask_command_password(match: re.Match[str]) -> str:
+    for prefix, value in (("prefix", "value"), ("login", "lvalue"), ("mysql", "mvalue")):
+        secret = match.group(value)
+        if secret is None:
+            continue
+        if _REFERENCE.match(secret) or secret == REDACTED:
+            return match.group(0)
+        return f"{match.group(prefix)}{REDACTED}"
+    return match.group(0)
+
+
 def redact(value: str) -> str:
     """Return value with anything that looks like a credential replaced by REDACTED."""
     value = _PRIVATE_KEY.sub(REDACTED, value)
     value = _TOKEN.sub(REDACTED, value)
+    value = _WEBHOOK_URL.sub(_mask_value, value)
     value = _URL_USERINFO.sub(_mask_userinfo, value)
+    value = _COMMAND_PASSWORD.sub(_mask_command_password, value)
+    value = _SECRET_HEADER.sub(_mask_value, value)
     value = _AUTH_HEADER.sub(_mask_value, value)
     value = _ASSIGNMENT.sub(_mask_value, value)
     value = _FLAG.sub(_mask_flag, value)
