@@ -44,7 +44,9 @@ _REFERENCE_DEFINITION = re.compile(r"^[ \t]{0,3}\[[^\]\n]+\]:[ \t]*<?([^\s>]+)>?
 _HTML_ATTRIBUTE = re.compile(r"""\b(?:src|href)\s*=\s*["']([^"']+)["']""", re.I)
 _SCHEME = re.compile(r"^[A-Za-z][A-Za-z0-9+.\-]*:")
 
-_MAKE_TARGET = re.compile(r"^([^\s:#=%][^:#=]*?)[ \t]*::?(?!=)", re.M)
+# One line only, and no lazy name next to a whitespace run: either let a Makefile from the
+# repository make this quadratic. Trailing spaces in the name are dropped by split() later.
+_MAKE_TARGET = re.compile(r"^([^\s:#=%][^:#=\n]*)::?(?!=)", re.M)
 _MAKE_INCLUDE = re.compile(r"^[ \t]*-?s?include[ \t]", re.M)
 
 _ORIGIN_SECTION = re.compile(r'^\[\s*remote\s+"origin"\s*\]$', re.I)

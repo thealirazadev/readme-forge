@@ -13,6 +13,9 @@
   the README already listed.
 
 ### Fixed
+- Makefile targets are read one line at a time: a directive such as `export FOO` was taken as
+  targets `export` and `FOO`, and a Makefile with many colon-less lines or a long run of
+  spaces made the draft check take minutes.
 - Credentials in `curl -u user:password`, `MYSQL_PWD=`, `mysql -ppassword`, `docker login -p`,
   secret headers such as `-H 'X-Api-Key: ...'`, Slack and Discord webhook URLs, and SendGrid keys
   are now redacted before the summary is sent to the API.

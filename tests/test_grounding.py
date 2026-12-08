@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import time
 from pathlib import Path
 from unittest import mock
 
@@ -89,6 +90,23 @@ def test_make_targets_are_checked_against_the_makefile(tmp_path: Path) -> None:
     )
     draft = "```sh\n# make sure the venv is active\nmake test\nmake -j4 build docs V=1\n```\n"
     assert _check(draft, tmp_path) == ["`make docs`: no `docs` target in the Makefile"]
+
+
+def test_a_target_is_read_from_its_own_line_only(tmp_path: Path) -> None:
+    # The target name could run across newlines up to the next colon, so a directive line
+    # such as "export FOO" became targets "export" and "FOO", and `make FOO` passed unchecked.
+    (tmp_path / "Makefile").write_text("export FOO\nunexport BAR\nbuild: deps\n\tgo build\n")
+    assert read_make_targets(tmp_path) == {"build"}
+
+
+def test_make_targets_are_read_in_linear_time(tmp_path: Path) -> None:
+    # Lines without a colon made every line start scan to the next colon, and a long run of
+    # spaces backtracked quadratically: a repository Makefile of 20,000 such lines took minutes.
+    lines = "".join(f"VARIABLE_{index}\n" for index in range(20_000))
+    (tmp_path / "Makefile").write_text(lines + "x" + " " * 100_000 + "\nall: build\n")
+    started = time.perf_counter()
+    assert read_make_targets(tmp_path) == {"all"}
+    assert time.perf_counter() - started < 2
 
 
 def test_make_without_makefile_is_flagged(tmp_path: Path) -> None:
