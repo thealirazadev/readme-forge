@@ -91,6 +91,29 @@ def test_parse_go_mod_valid() -> None:
     assert m.dependencies == ["github.com/x/y"]
 
 
+def test_parse_go_mod_ignores_comments_and_unquotes_the_module_path() -> None:
+    notes: list[str] = []
+    content = (
+        "// Service module.\n"
+        'module "example.com/foo" // import path\n'
+        "\n"
+        "require (\n"
+        "\t// direct dependencies\n"
+        "\tgithub.com/x/y v1.0.0\n"
+        "\n"
+        "\tgithub.com/z/w v0.2.0 // indirect\n"
+        ")\n"
+        "\n"
+        "require github.com/a/b v1.1.0 // indirect\n"
+    )
+    manifests = parse_manifests({"go.mod": content}, notes)
+    assert len(manifests) == 1
+    m = manifests[0]
+    assert m.name == "example.com/foo"
+    assert m.dependencies == ["github.com/x/y", "github.com/z/w", "github.com/a/b"]
+    assert notes == []
+
+
 def test_parse_go_mod_missing_module_line_is_noted() -> None:
     notes: list[str] = []
     manifests = parse_manifests({"go.mod": "require github.com/x/y v1.0.0\n"}, notes)

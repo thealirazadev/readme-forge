@@ -361,9 +361,12 @@ def _parse_go_mod(path: str, content: str, notes: list[str]) -> Manifest | None:
     deps: list[str] = []
     in_require_block = False
     for line in content.splitlines():
-        stripped = line.strip()
+        # go.mod comments are // to the end of the line, on their own line or after a
+        # directive; left in, they became the module name or a dependency named "//".
+        stripped = line.split("//", 1)[0].strip()
         if stripped.startswith("module "):
-            name = stripped[len("module ") :].strip()
+            # The module path may be quoted: module "example.com/foo".
+            name = stripped[len("module ") :].strip().strip('"') or None
         elif stripped.startswith("require ("):
             in_require_block = True
         elif in_require_block and stripped == ")":
