@@ -63,6 +63,13 @@ def test_render_preview_shows_target_status_and_markdown() -> None:
     assert "(exists)" in output
 
 
+def test_render_preview_shows_a_path_with_brackets_as_written() -> None:
+    console = _capturing_console()
+    render_preview(console, "# Title\n", "/repo/[red]x[/]/README.md", exists=False)
+    output = console.file.getvalue()
+    assert "Target: /repo/[red]x[/]/README.md (new file)" in output
+
+
 def test_render_preview_shows_new_file_when_absent() -> None:
     console = _capturing_console()
     render_preview(console, "# Title\n", "/repo/README.md", exists=False)
@@ -137,3 +144,10 @@ def test_print_error_includes_prefix_and_message() -> None:
     print_error(console, "something went wrong")
     output = console.file.getvalue()
     assert "Error: something went wrong" in output
+
+
+def test_print_error_shows_brackets_as_written() -> None:
+    console = _capturing_console()
+    print_error(console, "path is not a directory: a[/]b")
+    output = console.file.getvalue()
+    assert "Error: path is not a directory: a[/]b" in output
