@@ -12,7 +12,7 @@ scan repo
   -> build a structured summary (bounded, secret-free)
   -> call the Claude API with the summary + requested sections
   -> receive a drafted README (Markdown)
-  -> preview in the terminal
+  -> preview in the terminal, with warnings for unbacked commands and links
   -> confirm-before-write (unless --dry-run; honor --overwrite / --output)
   -> write README.md
 ```
@@ -25,7 +25,8 @@ Step by step:
 4. **Summarize.** Assemble a `RepoSummary` object. Enforce the total size cap by truncating lists and long strings.
 5. **Draft.** Serialize the summary into a prompt, call the Claude API (`anthropic` SDK). Show a progress spinner during the call. Every summary value comes from files in the scanned repository, so it is treated as untrusted: the instructions live in a system prompt that says so, and the summary JSON goes in the user message inside `<repo_summary>` tags with `<` and `>` escaped as `\u003c`/`\u003e`, so a manifest description cannot close the tag and pose as instructions. The response is streamed with a 60-second idle timeout (the SDK default is 10 minutes) and 3 retries, which the SDK applies with exponential backoff to connection errors, 429, and 5xx. A draft that stopped at the output token limit, a refusal, or an empty response is an API error (exit 3) rather than a README; a code fence wrapped around the whole document is removed. `--verbose` prints the request id, model, and token usage.
 6. **Preview.** Render the returned Markdown with rich. Show target path and whether it exists.
-7. **Write.** If `--dry-run`, stop after preview. Otherwise, if the target exists and `--overwrite` is not set, ask for confirmation. Write on approval.
+7. **Check.** Compare the draft with the repository (`grounding.py`) and print a warning for each command, link, or badge it does not back up, next to the preview.
+8. **Write.** If `--dry-run`, stop after preview. Otherwise follow the write gate in `docs/design.md`: without `--overwrite`, an existing target is replaced only after a confirmation, and a new file is confirmed when stdin is a terminal. The file is written atomically and never through a symlink (`writer.py`).
 
 ## Folder / file tree
 
@@ -43,7 +44,11 @@ readme-forge/
       scanner.py            # directory walk, ignore rules, size/secret/binary skipping
       detect.py             # language weighting + manifest parsing
       summary.py            # RepoSummary dataclass + builder + size capping
+      redact.py             # masks credentials in manifest values before they are sent
+      licenses.py           # identifies common licenses from the LICENSE text
       api.py                # Claude API client wrapper, prompt build, response validation
+      grounding.py          # warns about drafted commands, links, and badges with no backing
+      writer.py             # atomic README write that refuses symlinks
       renderer.py           # rich preview, progress, confirm-before-write, NO_COLOR
       errors.py             # exception types + friendly-message mapping + exit codes
       logging_setup.py      # quiet/verbose logging config
@@ -56,6 +61,7 @@ readme-forge/
     test_api.py             # uses mocked client only
     test_cli.py             # click CliRunner, covers happy + unhappy paths
     test_renderer.py
+    ...                     # plus grounding, licenses, redact, writer, CI detection
   docs/
     architecture.md design.md testing.md decisions.md
 ```
