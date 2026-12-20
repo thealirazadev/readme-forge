@@ -22,8 +22,12 @@ def make_console(color: bool, stderr: bool = False) -> Console:
 
 
 def print_error(console: Console, message: str) -> None:
-    """Print a one-line friendly error: red 'Error:' prefix when color is on, plain otherwise."""
-    console.print(f"Error: {message}", style="bold red")
+    """Print a one-line friendly error: red 'Error:' prefix when color is on, plain otherwise.
+
+    Messages quote paths and exception text, which may hold rich markup such as "[/]"; read as
+    markup, that would raise instead of printing the error.
+    """
+    console.print(f"Error: {escape(message)}", style="bold red")
 
 
 @contextmanager
@@ -54,8 +58,9 @@ def render_summary_recap(console: Console, summary: RepoSummary) -> None:
 def render_preview(console: Console, markdown_text: str, target_path: str, exists: bool) -> None:
     """Print a one-line target status, then the drafted README in a bordered panel."""
     status = "(exists)" if exists else "(new file)"
-    console.print(f"Target: {target_path} {status}")
-    console.print(Panel(Markdown(markdown_text), title=target_path, expand=True))
+    # The path is the user's, so it is shown as written rather than read as rich markup.
+    console.print(f"Target: {escape(target_path)} {status}")
+    console.print(Panel(Markdown(markdown_text), title=escape(target_path), expand=True))
 
 
 def render_warnings(console: Console, warnings: list[str]) -> None:

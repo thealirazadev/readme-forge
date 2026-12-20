@@ -19,6 +19,9 @@
   the README already listed.
 
 ### Fixed
+- A path or error message holding square brackets, such as `docs[/]`, is printed as written.
+  Rich read it as markup, so the error for such a path crashed with a traceback and an
+  `--output` path with `[red]` in it lost those characters from the preview.
 - `--verbose` prints the scan notes (skipped secret, large, ignored-by-symlink and malformed
   files) as `--help` and the README promised; they were collected but never shown.
 - A manifest nested thousands of levels deep is skipped with a note like any malformed
