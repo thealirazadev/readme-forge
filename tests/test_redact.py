@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import time
 from pathlib import Path
 
 import pytest
@@ -158,3 +159,21 @@ def test_summary_without_credentials_adds_no_note(fixtures_dir: Path) -> None:
     manifests = parse_manifests(scan.manifest_contents, scan.notes)
     summary = build_summary(fixtures_dir / "node_repo", scan.files, [], manifests, scan.notes)
     assert not any("redacted" in note for note in summary.notes)
+
+
+@pytest.mark.parametrize(
+    "value",
+    ["a." * 20_000, "token" * 8_000, "-Ha." * 10_000, "-a." * 13_000, "a+" * 20_000],
+    ids=["dotted", "secret-word-run", "header-flags", "dashed", "scheme-like"],
+)
+def test_long_values_are_redacted_in_linear_time(value: str) -> None:
+    # A minified script can be tens of kilobytes; patterns that re-scanned the rest of the
+    # value from every position took minutes on 40 KB.
+    started = time.perf_counter()
+    redact(value + " NPM_TOKEN=abc123def")
+    assert time.perf_counter() - started < 2
+
+
+def test_a_long_name_before_the_secret_word_is_still_redacted() -> None:
+    name = "MY_" * 30 + "TOKEN"
+    assert redact(f"{name}=abc123def") == f"{name}={REDACTED}"

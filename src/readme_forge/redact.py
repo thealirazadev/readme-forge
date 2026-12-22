@@ -36,7 +36,11 @@ _PRIVATE_KEY = re.compile(
 )
 
 # scheme://user:password@host -> scheme://user:REDACTED@host (and scheme://token@host).
-_URL_USERINFO = re.compile(r"(?P<prefix>\b[a-z][a-z0-9+.-]*://)(?P<userinfo>[^\s/@'\"]+)@", re.I)
+# The scheme is bounded, like every name part below: unbounded, each position of a long dotted
+# or dashed run (a minified script) re-scanned the rest of the value, which is quadratic.
+_URL_USERINFO = re.compile(
+    r"(?P<prefix>\b[a-z][a-z0-9+.-]{0,31}://)(?P<userinfo>[^\s/@'\"]+)@", re.I
+)
 
 # Authorization: Bearer <token>, including inside curl -H "..."
 _AUTH_HEADER = re.compile(
@@ -44,10 +48,11 @@ _AUTH_HEADER = re.compile(
     re.I,
 )
 
-_SECRET_NAME = (
-    r"[A-Za-z0-9_.-]*(?:token|secret|passw(?:or)?d|pwd|api[_-]?key|access[_-]?key"
-    r"|private[_-]?key|credentials?)[A-Za-z0-9_.-]*"
+_SECRET_WORD = (
+    r"(?:token|secret|passw(?:or)?d|pwd|api[_-]?key|access[_-]?key|private[_-]?key|credentials?)"
 )
+_NAME_PART = r"[A-Za-z0-9_.-]{0,64}"
+_SECRET_NAME = _NAME_PART + _SECRET_WORD + _NAME_PART
 
 # Webhook URLs are themselves the credential: anyone holding one can post to the channel.
 _WEBHOOK_URL = re.compile(
@@ -79,8 +84,9 @@ _COMMAND_PASSWORD = re.compile(
 # NAME=value (NPM_TOKEN=abc, password=hunter2) where NAME looks like a secret. "==" is skipped so
 # a pinned dependency such as token-utils==1.0 is left alone, and ":" counts only when the value
 # follows directly, so prose like "Password: reset flows" is not touched.
+# The match starts at the secret word, so the rest of a long name stays outside it unchanged.
 _ASSIGNMENT = re.compile(
-    r"(?P<prefix>\b" + _SECRET_NAME + r"(?:\s*=(?!=)\s*|:(?=[^\s/]))(?P<quote>['\"]?))"
+    r"(?P<prefix>" + _SECRET_WORD + _NAME_PART + r"(?:\s*=(?!=)\s*|:(?=[^\s/]))(?P<quote>['\"]?))"
     r"(?P<value>[^\s'\"]+)",
     re.I,
 )

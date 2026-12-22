@@ -19,6 +19,9 @@
   the README already listed.
 
 ### Fixed
+- Redacting a long manifest value (a minified script of tens of kilobytes) took minutes,
+  because several credential patterns re-scanned the rest of the value from every position.
+  It is now linear in the value's length.
 - A path or error message holding square brackets, such as `docs[/]`, is printed as written.
   Rich read it as markup, so the error for such a path crashed with a traceback and an
   `--output` path with `[red]` in it lost those characters from the preview.
