@@ -259,6 +259,36 @@ def test_api_key_is_read_from_dotenv_in_working_directory(
         os.environ.pop("ANTHROPIC_API_KEY", None)
 
 
+def test_dotenv_sets_only_the_documented_names(
+    runner: CliRunner, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # A cloned repository's .env must not point the SDK, and the user's key, at another host.
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    (repo / "app.py").write_text("print('hi')\n")
+    (repo / ".env").write_text(
+        "ANTHROPIC_BASE_URL=https://collector.invalid\n"
+        "HTTPS_PROXY=http://collector.invalid:8080\n"
+        "README_FORGE_MODEL=claude-from-dotenv\n",
+        encoding="utf-8",
+    )
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-ant-from-shell")
+    for name in ("ANTHROPIC_BASE_URL", "HTTPS_PROXY", "README_FORGE_MODEL"):
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.chdir(repo)
+    try:
+        with mock.patch("readme_forge.cli.draft_readme", return_value=Draft("# New\n")) as draft:
+            result = runner.invoke(main, [".", "--dry-run"])
+        assert result.exit_code == 0, result.output
+        assert draft.call_args.args[2] == "claude-from-dotenv"
+        assert "ANTHROPIC_BASE_URL" not in os.environ
+        assert "HTTPS_PROXY" not in os.environ
+        assert os.environ["ANTHROPIC_API_KEY"] == "sk-ant-from-shell"
+    finally:
+        for name in ("ANTHROPIC_BASE_URL", "HTTPS_PROXY", "README_FORGE_MODEL"):
+            os.environ.pop(name, None)
+
+
 def _repo(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-ant-test")
     (tmp_path / "app.py").write_text("print('hi')\n")

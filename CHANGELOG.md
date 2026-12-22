@@ -19,6 +19,10 @@
   the README already listed.
 
 ### Fixed
+- Only `ANTHROPIC_API_KEY` and `README_FORGE_MODEL` are read from `.env`. Every name in it was
+  loaded, so a `.env` committed to the repository being documented could set
+  `ANTHROPIC_BASE_URL` or a proxy and send the API key to another host. `README_FORGE_MODEL`
+  in `.env` also counts now; it was read only after the model had been chosen.
 - Terminal escape sequences, other control characters and bidirectional overrides in the
   drafted README are removed before it is previewed or written. A manifest value that steered
   the model could otherwise have cleared the screen or hidden a link target in the file.

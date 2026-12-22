@@ -107,8 +107,12 @@ genuine bug into exit 1 with a friendly line. Tracebacks are printed only with `
 ## 9. Key handling and ordering of checks
 
 The API key is read from `ANTHROPIC_API_KEY`, with a `.env` found from the current working
-directory upward loaded through `python-dotenv` (it never overrides a variable that is already
-set), and there is no fallback value. The search starts at the working directory on purpose: a
+directory upward read through `python-dotenv`, and there is no fallback value. Only
+`ANTHROPIC_API_KEY` and `README_FORGE_MODEL` are taken from that file, and never over a
+variable that is already set: the working directory is often the repository being documented,
+which may not be trusted, and a `.env` there that set `ANTHROPIC_BASE_URL` (which the SDK
+reads) or a proxy variable would send the key to another host. The file is read before the
+model id is resolved, so `README_FORGE_MODEL` in it counts. The search starts at the working directory on purpose: a
 bare `load_dotenv()` searches from the calling module's file, which for an installed copy is
 `site-packages`, so a `.env` next to the user would never be found. It is passed straight to the SDK client and never printed. The key is
 looked up only after scanning, so `--summary-json` and the empty-repository path (which exits 0

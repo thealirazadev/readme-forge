@@ -9,12 +9,11 @@ from pathlib import Path
 
 import anthropic
 import click
-from dotenv import find_dotenv, load_dotenv
 from rich.markup import escape
 
 from readme_forge import __version__
 from readme_forge.api import Draft, draft_readme
-from readme_forge.config import resolve_color, resolve_model, resolve_sections
+from readme_forge.config import load_env_file, resolve_color, resolve_model, resolve_sections
 from readme_forge.detect import detect_languages, parse_manifests
 from readme_forge.errors import (
     ApiKeyMissingError,
@@ -68,9 +67,7 @@ def _build_summary(console, path: str, quiet: bool) -> tuple[RepoSummary, list[s
 
 
 def _get_api_key() -> str:
-    # Search from the working directory. A bare load_dotenv() searches upward from this
-    # module's own file, which for an installed package is site-packages, not the user's .env.
-    load_dotenv(find_dotenv(usecwd=True))
+    load_env_file()
     api_key = os.environ.get("ANTHROPIC_API_KEY")
     if not api_key:
         raise ApiKeyMissingError("set ANTHROPIC_API_KEY or add it to .env to draft a README")
@@ -220,6 +217,8 @@ def _run(
     if not quiet:
         render_summary_recap(console, summary)
 
+    # Before the model is resolved, so README_FORGE_MODEL in .env counts, as documented.
+    load_env_file()
     resolved_model = resolve_model(model)
     resolved_sections = resolve_sections(sections)
     output_path = output if output is not None else Path(path) / "README.md"
