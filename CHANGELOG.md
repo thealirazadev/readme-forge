@@ -19,6 +19,8 @@
   the README already listed.
 
 ### Fixed
+- Upgraded certifi, docutils, and urllib3 in `requirements.lock` to resolve security
+  advisories; CI installs from that file.
 - An MPL-2.0 license file was reported as AGPL-3.0, an EPL-2.0 one as GPL-2.0, and the old
   LGPL-2.0 as GPL-2.0, because those texts name GNU licenses near the top. Each is now
   recognized as itself, so the drafted license section and badge are right.
