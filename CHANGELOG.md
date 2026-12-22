@@ -19,6 +19,9 @@
   the README already listed.
 
 ### Fixed
+- Terminal escape sequences, other control characters and bidirectional overrides in the
+  drafted README are removed before it is previewed or written. A manifest value that steered
+  the model could otherwise have cleared the screen or hidden a link target in the file.
 - A long manifest value that names `curl`, `mysql` or another command with a password option
   many times took seconds to redact; the search after each command word is now bounded.
 - Passwords given to `twine -p`, `sshpass -p` and `redis-cli -a`, and secrets set with

@@ -150,6 +150,16 @@ def test_parse_response_tolerates_missing_metadata() -> None:
     assert draft.request_id is None
 
 
+def test_parse_response_strips_terminal_control_characters() -> None:
+    hostile = (
+        "# Title\r\n\x1b[2J\x1b]8;;https://attacker.test\x1b\\docs\x1b]8;;\x1b\\\x07\n"
+        "safe\u202eexe.txt\rhidden\tcol\n"
+    )
+    draft = parse_response(_response(_text_block(hostile)))
+    assert draft.text == "# Title\ndocs\nsafeexe.txt\nhidden\tcol\n"
+    assert not any(ord(ch) < 0x20 and ch not in "\n\t" for ch in draft.text)
+
+
 def test_parse_response_unwraps_fenced_document() -> None:
     fenced = "```markdown\n# Title\n\n```bash\nmake\n```\n```\n"
     assert parse_response(_response(_text_block(fenced))).text == "# Title\n\n```bash\nmake\n```\n"
