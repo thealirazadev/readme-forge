@@ -19,6 +19,9 @@
   the README already listed.
 
 ### Fixed
+- An MPL-2.0 license file was reported as AGPL-3.0, an EPL-2.0 one as GPL-2.0, and the old
+  LGPL-2.0 as GPL-2.0, because those texts name GNU licenses near the top. Each is now
+  recognized as itself, so the drafted license section and badge are right.
 - Redacting a long manifest value (a minified script of tens of kilobytes) took minutes,
   because several credential patterns re-scanned the rest of the value from every position.
   It is now linear in the value's length.

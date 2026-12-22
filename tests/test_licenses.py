@@ -57,6 +57,28 @@ purpose with or without fee is hereby granted.
 
 UNLICENSE = "This is free and unencumbered software released into the public domain.\n"
 
+# The MPL and EPL texts name GNU licenses in their opening definitions; read naively, they
+# matched the AGPL and GPL signatures first.
+MPL2 = """Mozilla Public License Version 2.0
+==================================
+1.12. "Secondary License"
+    means either the GNU General Public License, Version 2.0, the GNU Lesser
+    General Public License, Version 2.1, the GNU Affero General Public
+    License, Version 3.0, or any later versions of those licenses.
+"""
+
+EPL2 = """Eclipse Public License - v 2.0
+THE ACCOMPANYING PROGRAM IS PROVIDED UNDER THE TERMS OF THIS ECLIPSE PUBLIC LICENSE
+"Secondary License" means either the GNU General Public License, Version 2.0, or any later
+versions of that license.
+"""
+
+LGPL2 = """                  GNU LIBRARY GENERAL PUBLIC LICENSE
+                       Version 2, June 1991
+  This license, the Library General Public License, applies to some specially designated
+Free Software Foundation software. Most GNU software uses the GNU General Public License.
+"""
+
 
 @pytest.mark.parametrize(
     ("text", "expected"),
@@ -71,6 +93,9 @@ UNLICENSE = "This is free and unencumbered software released into the public dom
         (ISC, "ISC"),
         (UNLICENSE, "Unlicense"),
         ("Mozilla Public License Version 2.0\n==================================\n", "MPL-2.0"),
+        (MPL2, "MPL-2.0"),
+        (EPL2, "EPL-2.0"),
+        (LGPL2, "LGPL-2.0"),
         ("All rights reserved. Proprietary and confidential.\n", None),
         ("", None),
     ],

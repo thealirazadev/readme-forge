@@ -10,18 +10,21 @@ import os
 import stat
 from pathlib import Path
 
-# Phrases that identify a license text, most specific first (the LGPL and AGPL texts mention
-# the GPL, and BSD-3-Clause contains the BSD-2-Clause wording). All must appear, compared
-# case-insensitively with whitespace collapsed.
+# Phrases that identify a license text, most specific first. The MPL and EPL texts name GNU
+# licenses as compatible "Secondary Licenses" in their opening definitions, so they come
+# before the GNU family; the LGPL and AGPL texts mention the GPL, and BSD-3-Clause contains
+# the BSD-2-Clause wording. All must appear, compared case-insensitively with whitespace
+# collapsed.
 _LICENSE_SIGNATURES: tuple[tuple[str, tuple[str, ...]], ...] = (
+    ("MPL-2.0", ("mozilla public license", "2.0")),
+    ("EPL-2.0", ("eclipse public license", "2.0")),
     ("AGPL-3.0", ("gnu affero general public license", "version 3")),
     ("LGPL-3.0", ("gnu lesser general public license", "version 3")),
     ("LGPL-2.1", ("gnu lesser general public license", "version 2.1")),
+    ("LGPL-2.0", ("gnu library general public license", "version 2")),
     ("GPL-3.0", ("gnu general public license", "version 3")),
     ("GPL-2.0", ("gnu general public license", "version 2")),
     ("Apache-2.0", ("apache license", "version 2.0")),
-    ("MPL-2.0", ("mozilla public license", "2.0")),
-    ("EPL-2.0", ("eclipse public license", "2.0")),
     ("BSL-1.0", ("boost software license",)),
     ("Unlicense", ("this is free and unencumbered software released into the public domain",)),
     ("CC0-1.0", ("cc0 1.0 universal",)),
