@@ -19,6 +19,8 @@
   the README already listed.
 
 ### Fixed
+- A long manifest value that names `curl`, `mysql` or another command with a password option
+  many times took seconds to redact; the search after each command word is now bounded.
 - Passwords given to `twine -p`, `sshpass -p` and `redis-cli -a`, and secrets set with
   `npm config set`, `yarn config set` or `aws configure set` (the value after the key, with no
   `=`), are masked before the summary is sent; before, they reached the prompt as written.

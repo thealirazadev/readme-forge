@@ -73,14 +73,16 @@ _SECRET_HEADER = re.compile(
 # login -p password, mysql -ppassword (attached; a bare -p prompts instead), twine and sshpass
 # -p password, and redis-cli -a password. Elsewhere -u is a user or user:group, -p a port or
 # project name and -a anything at all, so they are matched only after the command that gives
-# them that meaning.
+# them that meaning. The gap between the command and its option is bounded: unbounded, every
+# occurrence of the command word re-scanned the rest of the value, so a long script naming it
+# often (a minified bundle, a chain of mysql calls) took seconds.
 _COMMAND_PASSWORD = re.compile(
-    r"(?P<prefix>\bcurl\b[^;&|\n]*?\s(?:-u|--user)(?:\s+|=)['\"]?[^\s:'\"]+:)"
+    r"(?P<prefix>\bcurl\b[^;&|\n]{0,512}?\s(?:-u|--user)(?:\s+|=)['\"]?[^\s:'\"]+:)"
     r"(?P<value>[^\s'\"]+)"
-    r"|(?P<login>\b(?:docker|podman)\s+login\b[^;&|\n]*?\s(?-i:-p)\s+['\"]?)(?P<lvalue>[^\s'\"]+)"
-    r"|(?P<mysql>\b(?:mysql|mysqldump|mysqladmin|mariadb)\b[^;&|\n]*?\s(?-i:-p))(?P<mvalue>[^\s'\"]+)"
-    r"|(?P<short>\b(?:twine|sshpass)\b[^;&|\n]*?\s(?-i:-p)\s+['\"]?)(?P<svalue>[^\s'\"]+)"
-    r"|(?P<redis>\bredis-cli\b[^;&|\n]*?\s(?-i:-a)\s+['\"]?)(?P<rvalue>[^\s'\"]+)",
+    r"|(?P<login>\b(?:docker|podman)\s+login\b[^;&|\n]{0,512}?\s(?-i:-p)\s+['\"]?)(?P<lvalue>[^\s'\"]+)"
+    r"|(?P<mysql>\b(?:mysql|mysqldump|mysqladmin|mariadb)\b[^;&|\n]{0,512}?\s(?-i:-p))(?P<mvalue>[^\s'\"]+)"
+    r"|(?P<short>\b(?:twine|sshpass)\b[^;&|\n]{0,512}?\s(?-i:-p)\s+['\"]?)(?P<svalue>[^\s'\"]+)"
+    r"|(?P<redis>\bredis-cli\b[^;&|\n]{0,512}?\s(?-i:-a)\s+['\"]?)(?P<rvalue>[^\s'\"]+)",
     re.I,
 )
 

@@ -193,8 +193,19 @@ def test_summary_without_credentials_adds_no_note(fixtures_dir: Path) -> None:
         "-a." * 13_000,
         "a+" * 20_000,
         "config set " * 4_000,
+        "mysql " * 7_000,
+        "curl " * 8_000,
     ],
-    ids=["dotted", "secret-word-run", "header-flags", "dashed", "scheme-like", "config-set"],
+    ids=[
+        "dotted",
+        "secret-word-run",
+        "header-flags",
+        "dashed",
+        "scheme-like",
+        "config-set",
+        "command-words",
+        "curl-words",
+    ],
 )
 def test_long_values_are_redacted_in_linear_time(value: str) -> None:
     # A minified script can be tens of kilobytes; patterns that re-scanned the rest of the
