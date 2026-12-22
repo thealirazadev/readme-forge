@@ -19,6 +19,9 @@
   the README already listed.
 
 ### Fixed
+- Passwords given to `twine -p`, `sshpass -p` and `redis-cli -a`, and secrets set with
+  `npm config set`, `yarn config set` or `aws configure set` (the value after the key, with no
+  `=`), are masked before the summary is sent; before, they reached the prompt as written.
 - Upgraded certifi, docutils, and urllib3 in `requirements.lock` to resolve security
   advisories; CI installs from that file.
 - An MPL-2.0 license file was reported as AGPL-3.0, an EPL-2.0 one as GPL-2.0, and the old

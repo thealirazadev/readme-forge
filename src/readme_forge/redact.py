@@ -70,16 +70,29 @@ _SECRET_HEADER = re.compile(
 )
 
 # Options whose meaning depends on the command: curl -u/--user user:password, docker or podman
-# login -p password, and mysql -ppassword (attached; a bare -p prompts instead). Elsewhere -u is
-# a user or user:group and -p a port or project name, so they are matched only after the
-# command that gives them that meaning.
+# login -p password, mysql -ppassword (attached; a bare -p prompts instead), twine and sshpass
+# -p password, and redis-cli -a password. Elsewhere -u is a user or user:group, -p a port or
+# project name and -a anything at all, so they are matched only after the command that gives
+# them that meaning.
 _COMMAND_PASSWORD = re.compile(
     r"(?P<prefix>\bcurl\b[^;&|\n]*?\s(?:-u|--user)(?:\s+|=)['\"]?[^\s:'\"]+:)"
     r"(?P<value>[^\s'\"]+)"
     r"|(?P<login>\b(?:docker|podman)\s+login\b[^;&|\n]*?\s(?-i:-p)\s+['\"]?)(?P<lvalue>[^\s'\"]+)"
-    r"|(?P<mysql>\b(?:mysql|mysqldump|mysqladmin|mariadb)\b[^;&|\n]*?\s(?-i:-p))(?P<mvalue>[^\s'\"]+)",
+    r"|(?P<mysql>\b(?:mysql|mysqldump|mysqladmin|mariadb)\b[^;&|\n]*?\s(?-i:-p))(?P<mvalue>[^\s'\"]+)"
+    r"|(?P<short>\b(?:twine|sshpass)\b[^;&|\n]*?\s(?-i:-p)\s+['\"]?)(?P<svalue>[^\s'\"]+)"
+    r"|(?P<redis>\bredis-cli\b[^;&|\n]*?\s(?-i:-a)\s+['\"]?)(?P<rvalue>[^\s'\"]+)",
     re.I,
 )
+
+# `npm config set //registry.npmjs.org/:_authToken VALUE`, `yarn config set npmAuthToken VALUE`,
+# `aws configure set aws_secret_access_key VALUE`: the value follows the key after a space, so
+# no assignment rule sees it. Masked only when the key names a secret.
+_CONFIG_SET = re.compile(
+    r"(?P<prefix>\b(?:config|configure)\s+set\s+['\"]?(?P<key>[^\s'\"=]{1,128})['\"]?\s+['\"]?)"
+    r"(?P<value>[^\s'\"]+)",
+    re.I,
+)
+_SECRET_KEY_NAME = re.compile(_SECRET_WORD, re.I)
 
 # NAME=value (NPM_TOKEN=abc, password=hunter2) where NAME looks like a secret. "==" is skipped so
 # a pinned dependency such as token-utils==1.0 is left alone, and ":" counts only when the value
@@ -143,8 +156,20 @@ def _mask_flag(match: re.Match[str]) -> str:
     return _mask_value(match)
 
 
+def _mask_config_set(match: re.Match[str]) -> str:
+    if not _SECRET_KEY_NAME.search(match.group("key")):
+        return match.group(0)
+    return _mask_value(match)
+
+
 def _mask_command_password(match: re.Match[str]) -> str:
-    for prefix, value in (("prefix", "value"), ("login", "lvalue"), ("mysql", "mvalue")):
+    for prefix, value in (
+        ("prefix", "value"),
+        ("login", "lvalue"),
+        ("mysql", "mvalue"),
+        ("short", "svalue"),
+        ("redis", "rvalue"),
+    ):
         secret = match.group(value)
         if secret is None:
             continue
@@ -161,6 +186,7 @@ def redact(value: str) -> str:
     value = _WEBHOOK_URL.sub(_mask_value, value)
     value = _URL_USERINFO.sub(_mask_userinfo, value)
     value = _COMMAND_PASSWORD.sub(_mask_command_password, value)
+    value = _CONFIG_SET.sub(_mask_config_set, value)
     value = _SECRET_HEADER.sub(_mask_value, value)
     value = _AUTH_HEADER.sub(_mask_value, value)
     value = _ASSIGNMENT.sub(_mask_value, value)

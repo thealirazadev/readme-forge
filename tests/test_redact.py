@@ -13,6 +13,9 @@ from readme_forge.redact import REDACTED, redact
 from readme_forge.scanner import scan_repo
 from readme_forge.summary import build_summary
 
+# Assembled at runtime so this file never holds anything a secret scanner would flag.
+NPM_UUID_TOKEN = "4f6b1c2e-8a3d-" + "4e9f-b1c2-3d4e5f6a7b8c"
+
 
 @pytest.mark.parametrize(
     ("value", "expected"),
@@ -78,6 +81,21 @@ from readme_forge.summary import build_summary
         ),
         ("SG." + "a" * 22 + "." + "b" * 43, REDACTED),
         ("mysql -u root -proot123 db", "mysql -u root -pREDACTED db"),
+        (
+            "twine upload -u __token__ -p Hunter2Hunter2 dist/*",
+            "twine upload -u __token__ -p REDACTED dist/*",
+        ),
+        ("sshpass -p Hunter2Hunter2 ssh host", "sshpass -p REDACTED ssh host"),
+        ("redis-cli -h cache -a Hunter2Hunter2 ping", "redis-cli -h cache -a REDACTED ping"),
+        (
+            "npm config set //registry.npmjs.org/:_authToken " + NPM_UUID_TOKEN,
+            "npm config set //registry.npmjs.org/:_authToken REDACTED",
+        ),
+        ("yarn config set npmAuthToken abc123def456", "yarn config set npmAuthToken REDACTED"),
+        (
+            "aws configure set aws_secret_access_key wJalrXUtnFEMIK7MDENGbPxRfiCY9Kq2",
+            "aws configure set aws_secret_access_key REDACTED",
+        ),
     ],
 )
 def test_redact_masks_credentials(value: str, expected: str) -> None:
@@ -109,6 +127,11 @@ def test_redact_masks_credentials(value: str, expected: str) -> None:
         "curl -H 'Accept: application/json' https://x",
         "curl -H 'X-Api-Key: $API_KEY' https://x",
         "https://hooks.slack.com/services/",
+        "npm config set registry https://registry.example.com/",
+        "aws configure set region eu-west-1",
+        "npm config set //registry.npmjs.org/:_authToken $NPM_TOKEN",
+        "tar -a -cf out.tar.gz src",
+        "twine check dist/*",
     ],
 )
 def test_redact_leaves_ordinary_values_alone(value: str) -> None:
@@ -163,8 +186,15 @@ def test_summary_without_credentials_adds_no_note(fixtures_dir: Path) -> None:
 
 @pytest.mark.parametrize(
     "value",
-    ["a." * 20_000, "token" * 8_000, "-Ha." * 10_000, "-a." * 13_000, "a+" * 20_000],
-    ids=["dotted", "secret-word-run", "header-flags", "dashed", "scheme-like"],
+    [
+        "a." * 20_000,
+        "token" * 8_000,
+        "-Ha." * 10_000,
+        "-a." * 13_000,
+        "a+" * 20_000,
+        "config set " * 4_000,
+    ],
+    ids=["dotted", "secret-word-run", "header-flags", "dashed", "scheme-like", "config-set"],
 )
 def test_long_values_are_redacted_in_linear_time(value: str) -> None:
     # A minified script can be tens of kilobytes; patterns that re-scanned the rest of the
